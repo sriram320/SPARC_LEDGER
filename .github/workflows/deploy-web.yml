@@ -1,0 +1,74 @@
+# Builds the web version of SPARC Ledger and publishes it on GitHub Pages.
+#
+# One-time setup in the GitHub repo:
+#   Settings → Pages → Source: "GitHub Actions"
+#   Settings → Secrets and variables → Actions → Variables:
+#     EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID   (required for Google sign-in)
+#     EXPO_PUBLIC_SPARC_API_URL          (required: the Apps Script web-app URL, docs/SERVER_SETUP.md)
+#     EXPO_PUBLIC_ALLOWED_EMAIL_DOMAIN   (optional)
+#     EXPO_PUBLIC_ORG_NAME               (optional)
+# Then add https://<user>.github.io to the Web OAuth client's JavaScript origins.
+
+name: Deploy web app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: npm ci
+
+      - name: Lint, typecheck, unit tests
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+
+      - name: Export static web build
+        run: npx expo export -p web
+        env:
+          # The site lives under /<repo-name>/ on GitHub Pages (empty for a <user>.github.io repo)
+          EXPO_BASE_URL: ${{ !endsWith(github.event.repository.name, '.github.io') && format('/{0}', github.event.repository.name) || '' }}
+          EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
+          EXPO_PUBLIC_SPARC_API_URL: ${{ vars.EXPO_PUBLIC_SPARC_API_URL }}
+          EXPO_PUBLIC_ALLOWED_EMAIL_DOMAIN: ${{ vars.EXPO_PUBLIC_ALLOWED_EMAIL_DOMAIN }}
+          EXPO_PUBLIC_ORG_NAME: ${{ vars.EXPO_PUBLIC_ORG_NAME }}
+
+      - name: Prepare for Pages
+        run: |
+          touch dist/.nojekyll
+          cp dist/index.html dist/404.html
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

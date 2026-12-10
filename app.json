@@ -1,0 +1,46 @@
+{
+  "expo": {
+    "name": "SPARC Ledger",
+    "slug": "sparc-ledger",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.sparc.ledger"
+    },
+    "android": {
+      "package": "com.sparc.ledger",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": ["android.permission.CAMERA"],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-background-task",
+      [
+        "expo-notifications",
+        {
+          "color": "#FF6A3D"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "SPARC Ledger uses the camera to photograph bills.",
+          "photosPermission": "SPARC Ledger reads bill photos you choose to attach."
+        }
+      ]
+    ]
+  }
+}
