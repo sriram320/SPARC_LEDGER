@@ -5,15 +5,18 @@ import { useToast } from '../components/Toast';
 import { Avatar, Badge, Button, Card, Field, ListItem, Muted, Overline, Page, Row, Title } from '../components/ui';
 import { APP_NAME } from '../config';
 import { LEVEL_HELP, LEVEL_NAMES } from '../domain/access';
+import { stockList, toOrder } from '../domain/inventory';
 import { isValidTime, normaliseTime } from '../lib/dates';
 import { confirmAsync, isWeb } from '../lib/platform';
 import { useNav } from '../navigation';
 import { applyEodSchedule } from '../scheduler/eod';
 import { useStore } from '../state/AppStore';
+import { useRefresh } from '../state/useRefresh';
 import { C, S } from '../theme';
 
-/** "More" tab: my profile, admin panel (admins), reminder, sign out. */
+/** "More" tab: my profile, admin panel, budgets and inventory (admins), reminder, sign out. */
 export function SettingsScreen() {
+  const refresh = useRefresh();
   const s = useStore();
   const { push } = useNav();
   const toast = useToast();
@@ -22,6 +25,8 @@ export function SettingsScreen() {
   const [eodTime, setEodTime] = useState(settings.eodTime);
   const [scheduleMsg, setScheduleMsg] = useState('');
   const requests = data.members.filter((m) => m.status === 'PENDING').length;
+  const stock = data.inventory ? stockList(data.inventory).filter((l) => l.item.active) : [];
+  const toBuy = stock.filter((l) => toOrder(l.item, l.qty) > 0).length;
 
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
@@ -53,7 +58,7 @@ export function SettingsScreen() {
     });
 
   return (
-    <Page>
+    <Page onRefresh={refresh}>
       <Title>More</Title>
       <Muted>{data.org.name}</Muted>
 
@@ -113,6 +118,14 @@ export function SettingsScreen() {
             subtitle={`${data.budgets.filter((b) => b.active).length} active`}
             right="›"
             onPress={() => push({ name: 'budgets' })}
+          />
+          <ListItem
+            icon="cube"
+            iconColor={C.personal}
+            title="Inventory"
+            subtitle={stock.length ? `${stock.length} item${stock.length === 1 ? '' : 's'}${toBuy ? ` · ${toBuy} to buy` : ''}` : 'What the company keeps in stock'}
+            right="›"
+            onPress={() => push({ name: 'inventory' })}
           />
         </Card>
       ) : null}

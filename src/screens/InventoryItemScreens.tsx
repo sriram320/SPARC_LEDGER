@@ -10,10 +10,12 @@ import { formatINR, paiseToInput, toPaise } from '../lib/money';
 import { confirmAsync } from '../lib/platform';
 import { ScreenHeader, useNav } from '../navigation';
 import { useStore, type ItemInput } from '../state/AppStore';
+import { useRefresh } from '../state/useRefresh';
 import { C, R, S } from '../theme';
 import type { Inventory, InventoryItem, Tracking } from '../types';
 
 export function ItemScreen({ itemId }: { itemId: string }) {
+  const refresh = useRefresh();
   const { data, saveItem } = useStore();
   const { push } = useNav();
   const toast = useToast();
@@ -52,7 +54,7 @@ export function ItemScreen({ itemId }: { itemId: string }) {
         title={item.name}
         right={<IconButton name="create-outline" label="Edit item" onPress={() => push({ name: 'itemForm', itemId: item.id })} />}
       />
-      <Page>
+      <Page onRefresh={refresh}>
         <Card>
           <Muted>
             {item.sku} · {item.category}

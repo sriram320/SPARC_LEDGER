@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { KIND_STYLE, LevelBadge, OpRow, SearchBox } from '../components/stock';
 import { useToast } from '../components/Toast';
-import { Banner, Button, Card, Chip, ChipRow, Empty, Field, Icon, IconButton, ListItem, Muted, Overline, Page, Row, Segmented, Title } from '../components/ui';
+import { Banner, Button, Card, Chip, ChipRow, Empty, Field, Icon, IconButton, ListItem, Muted, Overline, Page, Row, Segmented } from '../components/ui';
 import {
   formatQty,
   KIND_ORDER,
@@ -18,16 +18,18 @@ import {
 import { prettyDate, toDateStr } from '../lib/dates';
 import { formatINR } from '../lib/money';
 import { confirmAsync, shareText } from '../lib/platform';
-import { useNav } from '../navigation';
+import { ScreenHeader, useNav } from '../navigation';
 import { useStore } from '../state/AppStore';
+import { useRefresh } from '../state/useRefresh';
 import { C, R, S, categoryColor } from '../theme';
 import type { Inventory, StockKind } from '../types';
 
 type View3 = 'items' | 'buy' | 'history' | 'places';
 const HISTORY_SHOWN = 60;
 
-/** "Inventory" tab (Level 1 admins only): what the company has, and everything that happens to it. */
+/** More → Inventory (Level 1 admins only): what the company has, and everything that happens to it. */
 export function InventoryScreen() {
+  const refresh = useRefresh();
   const { data, online, perms } = useStore();
   const [view, setView] = useState<View3>('items');
   const inv = data.inventory;
@@ -40,46 +42,46 @@ export function InventoryScreen() {
   const count = (level: StockLine['level']) => lines.filter((l) => l.level === level).length;
 
   return (
-    <Page>
-      <View>
-        <Title>Inventory</Title>
+    <View style={styles.screen}>
+      <ScreenHeader title="Inventory" />
+      <Page onRefresh={refresh}>
         <Muted>Everything the company keeps in stock. Only admins see this.</Muted>
-      </View>
-      {!online ? <Banner kind="warn" text="You are offline. You can look, but stock changes need the internet." /> : null}
+        {!online ? <Banner kind="warn" text="You are offline. You can look, but stock changes need the internet." /> : null}
 
-      <Card>
-        <Row style={{ justifyContent: 'space-between' }}>
-          <View style={{ flexShrink: 1 }}>
-            <Overline color={C.sub}>Stock value</Overline>
-            <Text style={styles.value} numberOfLines={1} adjustsFontSizeToFit>
-              {formatINR(value)}
-            </Text>
-          </View>
-          <Row style={{ gap: 18 }}>
-            <Stat n={lines.length} label="items" />
-            <Stat n={count('LOW')} label="low" color={count('LOW') ? C.warn : C.ink} />
-            <Stat n={count('OUT')} label="out" color={count('OUT') ? C.neg : C.ink} />
+        <Card>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <View style={{ flexShrink: 1 }}>
+              <Overline color={C.sub}>Stock value</Overline>
+              <Text style={styles.value} numberOfLines={1} adjustsFontSizeToFit>
+                {formatINR(value)}
+              </Text>
+            </View>
+            <Row style={{ gap: 18 }}>
+              <Stat n={lines.length} label="items" />
+              <Stat n={count('LOW')} label="low" color={count('LOW') ? C.warn : C.ink} />
+              <Stat n={count('OUT')} label="out" color={count('OUT') ? C.neg : C.ink} />
+            </Row>
           </Row>
-        </Row>
-        {lines.length ? <Operations /> : null}
-      </Card>
+          {lines.length ? <Operations /> : null}
+        </Card>
 
-      <Segmented<View3>
-        value={view}
-        onChange={setView}
-        options={[
-          { value: 'items', label: 'Items' },
-          { value: 'buy', label: toBuy.length ? `To buy (${toBuy.length})` : 'To buy' },
-          { value: 'history', label: 'History' },
-          { value: 'places', label: 'Places' },
-        ]}
-      />
+        <Segmented<View3>
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'items', label: 'Items' },
+            { value: 'buy', label: toBuy.length ? `To buy (${toBuy.length})` : 'To buy' },
+            { value: 'history', label: 'History' },
+            { value: 'places', label: 'Places' },
+          ]}
+        />
 
-      {view === 'items' ? <Items lines={lines} inv={inv} /> : null}
-      {view === 'buy' ? <ToBuy lines={toBuy} /> : null}
-      {view === 'history' ? <History inv={inv} /> : null}
-      {view === 'places' ? <Places inv={inv} /> : null}
-    </Page>
+        {view === 'items' ? <Items lines={lines} inv={inv} /> : null}
+        {view === 'buy' ? <ToBuy lines={toBuy} /> : null}
+        {view === 'history' ? <History inv={inv} /> : null}
+        {view === 'places' ? <Places inv={inv} /> : null}
+      </Page>
+    </View>
   );
 }
 
@@ -87,21 +89,23 @@ function NotReady() {
   const { syncNow, syncing } = useStore();
   const toast = useToast();
   return (
-    <Page>
-      <Title>Inventory</Title>
-      <Card>
-        <Empty
-          icon="cube-outline"
-          text={'The inventory has not been loaded yet. Tap Sync now.\n\nIf this message stays, the script of the Google Sheet has to be updated first.'}
-        />
-        <Button
-          title="Sync now"
-          icon="sync"
-          loading={syncing}
-          onPress={() => syncNow({ manual: true }).catch((e: Error) => toast(e.message, 'err'))}
-        />
-      </Card>
-    </Page>
+    <View style={styles.screen}>
+      <ScreenHeader title="Inventory" />
+      <Page>
+        <Card>
+          <Empty
+            icon="cube-outline"
+            text={'The inventory has not been loaded yet. Tap Sync now.\n\nIf this message stays, the script of the Google Sheet has to be updated first.'}
+          />
+          <Button
+            title="Sync now"
+            icon="sync"
+            loading={syncing}
+            onPress={() => syncNow({ manual: true }).catch((e: Error) => toast(e.message, 'err'))}
+          />
+        </Card>
+      </Page>
+    </View>
   );
 }
 
@@ -322,6 +326,7 @@ function Places({ inv }: { inv: Inventory }) {
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: C.bg },
   value: { fontSize: 26, fontWeight: '800', color: C.ink, marginTop: 2 },
   ops: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: S.lg },
   op: { flexGrow: 1, flexBasis: '30%', alignItems: 'center', gap: 4, paddingVertical: 12, borderRadius: R.md, backgroundColor: C.bg },

@@ -31,10 +31,12 @@ import { addDays, isValidDate, prettyDate, toDateStr } from '../lib/dates';
 import { confirmAsync, openUrl, shareText } from '../lib/platform';
 import { ScreenHeader, useNav } from '../navigation';
 import { useStore } from '../state/AppStore';
+import { useRefresh } from '../state/useRefresh';
 import { C, R, S } from '../theme';
 import { BUILT_IN_CATEGORIES, type AccessLevel, type Member } from '../types';
 
 export function AdminScreen() {
+  const refresh = useRefresh();
   const store = useStore();
   const { data, me, perms, online, syncing, syncNow, setMember, newOrgCode, removeCategory } = store;
   const { push } = useNav();
@@ -97,7 +99,7 @@ export function AdminScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <ScreenHeader title="Admin panel" />
-      <Page>
+      <Page onRefresh={refresh}>
         {!online ? <Banner kind="warn" text="You are offline. You can look around, but changes need a connection." /> : null}
 
         {/* ------------------------------------------------ organisation */}

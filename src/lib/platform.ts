@@ -36,6 +36,16 @@ export function openUrl(url: string): void {
 
 export const isWeb = Platform.OS === 'web';
 
+/**
+ * Web: keeps swipes and pulls inside the app. Without it, swiping past the end
+ * makes the browser go back a page (leaving the app), and pulling down reloads it.
+ * Only on the page itself: set on the scrolling parts too, Chrome stops obeying it.
+ */
+export function keepGesturesInApp(): void {
+  if (!isWeb) return;
+  for (const el of [document.documentElement, document.body]) el.style.setProperty('overscroll-behavior', 'none');
+}
+
 type WebNavigator = { share?: (d: { text: string }) => Promise<void>; clipboard?: { writeText(t: string): Promise<void> } };
 
 /** Share sheet on phones; on the web: the browser share sheet, else copy to the clipboard. */

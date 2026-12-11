@@ -10,9 +10,11 @@ import { ScreenHeader, useNav } from '../navigation';
 import { OCR_ENGINE } from '../receipts/ocr';
 import { canEditTxn } from '../domain/access';
 import { useStore } from '../state/AppStore';
+import { useRefresh } from '../state/useRefresh';
 import { C, R, S } from '../theme';
 
 export function BillsScreen() {
+  const refresh = useRefresh();
   const { data, nameOf } = useStore();
   const { push } = useNav();
   const bills = data.transactions
@@ -21,7 +23,7 @@ export function BillsScreen() {
   const inDrive = bills.filter((t) => t.receipt?.driveUrl).length;
 
   return (
-    <Page>
+    <Page onRefresh={refresh}>
       <Title>Bills</Title>
       <Muted>Photos of bills with the text read from them. They upload to Google Drive automatically and appear in the sheet’s “Bills” tab.</Muted>
 

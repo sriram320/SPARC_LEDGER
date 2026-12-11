@@ -1,9 +1,11 @@
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, Platform, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ToastProvider } from './src/components/Toast';
 import { APP_NAME } from './src/config';
+import { useBrowserBack } from './src/lib/browserBack';
+import { keepGesturesInApp } from './src/lib/platform';
 import { NavProvider, TabBar, useNav, type Route } from './src/navigation';
 import { applyEodSchedule, initNotifications } from './src/scheduler/eod';
 import { JoinScreen, ProfileScreen, SignInScreen, WaitingScreen } from './src/screens/AccessScreens';
@@ -13,6 +15,7 @@ import { BalancesScreen } from './src/screens/BalancesScreen';
 import { BillDetailScreen, BillsScreen } from './src/screens/BillsScreen';
 import { BudgetsScreen } from './src/screens/BudgetsScreen';
 import { DashboardScreen } from './src/screens/DashboardScreen';
+import { HistoryScreen } from './src/screens/HistoryScreen';
 import { InventoryScreen } from './src/screens/InventoryScreen';
 import { ItemFormScreen, ItemScreen } from './src/screens/InventoryItemScreens';
 import { StockOpScreen, StockScreen } from './src/screens/StockScreens';
@@ -20,6 +23,8 @@ import { MemberDetailScreen } from './src/screens/MemberDetailScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { AppStoreProvider, useStore } from './src/state/AppStore';
 import { C } from './src/theme';
+
+keepGesturesInApp();
 
 export default function App() {
   return (
@@ -72,6 +77,8 @@ function RouteScreen({ route }: { route: Route }) {
       return <BudgetsScreen />;
     case 'bill':
       return <BillDetailScreen txnId={route.txnId} />;
+    case 'inventory':
+      return <InventoryScreen />;
     case 'item':
       return <ItemScreen itemId={route.itemId} />;
     case 'itemForm':
@@ -96,30 +103,31 @@ function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A viewer has no Settle / Bills tabs; only admins have Inventory.
-  const hidden = (!perms.canLog && (nav.tab === 'settle' || nav.tab === 'bills')) || (!perms.isAdmin && nav.tab === 'inventory');
+  // A viewer has no Settle / Bills tabs; only admins have History.
+  const hidden = (!perms.canLog && (nav.tab === 'settle' || nav.tab === 'bills')) || (!perms.isAdmin && nav.tab === 'history');
   const tab = hidden ? 'dashboard' : nav.tab;
 
-  // Android hardware back: close detail screens, then return to the dashboard.
+  // Back (Android's button, or the browser's): close detail screens, then return to the
+  // dashboard, then to its first tab. False = nothing left, so leave the app.
+  const onCompany = perms.isAdmin && nav.dashboard === 'company';
+  const goBack = useCallback(() => {
+    if (nav.stack.length) nav.pop();
+    else if (nav.tab !== 'dashboard') nav.setTab('dashboard');
+    else if (onCompany) nav.setDashboard('personal');
+    else return false;
+    return true;
+  }, [nav, onCompany]);
+
   useEffect(() => {
     if (Platform.OS !== 'android') return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (nav.stack.length) {
-        nav.pop();
-        return true;
-      }
-      if (nav.tab !== 'dashboard') {
-        nav.setTab('dashboard');
-        return true;
-      }
-      return false;
-    });
+    const sub = BackHandler.addEventListener('hardwareBackPress', goBack);
     return () => sub.remove();
-  }, [nav]);
+  }, [goBack]);
+  useBrowserBack(nav.stack.length > 0 || nav.tab !== 'dashboard' || onCompany, goBack);
 
   const top = nav.stack[nav.stack.length - 1];
   // Admin access can end while an inventory screen is open.
-  const inventoryRoute = top && ['item', 'itemForm', 'stock', 'stockOp'].includes(top.name);
+  const inventoryRoute = top && ['inventory', 'item', 'itemForm', 'stock', 'stockOp'].includes(top.name);
   if (top && (perms.isAdmin || !inventoryRoute)) {
     return (
       <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -134,7 +142,7 @@ function Shell() {
         {tab === 'dashboard' ? <DashboardScreen /> : null}
         {tab === 'settle' ? <BalancesScreen /> : null}
         {tab === 'bills' ? <BillsScreen /> : null}
-        {tab === 'inventory' ? <InventoryScreen /> : null}
+        {tab === 'history' ? <HistoryScreen /> : null}
         {tab === 'more' ? <SettingsScreen /> : null}
       </View>
       <TabBar dot={pendingCount > 0 || refusedCount > 0 || requests > 0} canLog={perms.canLog} isAdmin={perms.isAdmin} />

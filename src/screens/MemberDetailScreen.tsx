@@ -8,11 +8,13 @@ import { memberActivity, pairwiseNet, relationsOf } from '../domain/stats';
 import { formatINR } from '../lib/money';
 import { ScreenHeader, useNav } from '../navigation';
 import { useStore } from '../state/AppStore';
+import { useRefresh } from '../state/useRefresh';
 import { C, S } from '../theme';
 import { COMPANY_ID } from '../types';
 
 /** Drill-down: how much one person owes / is owed by EACH teammate and the Company. */
 export function MemberDetailScreen({ memberId }: { memberId: string }) {
+  const refresh = useRefresh();
   const { data, balances, nameOf, avatarOf, memberById, meId, perms } = useStore();
   const { push } = useNav();
   const [req, setReq] = useState<SettleRequest | null>(null);
@@ -56,7 +58,7 @@ export function MemberDetailScreen({ memberId }: { memberId: string }) {
           ) : undefined
         }
       />
-      <Page>
+      <Page onRefresh={refresh}>
         <Card>
           <Row style={{ gap: 14 }}>
             <Avatar {...avatarOf(m.id)} size={56} />

@@ -208,10 +208,11 @@ src/
     BillsScreen           bill photos, extracted text, upload status
     AdminScreen           admin panel: org code, join requests, levels, temporary admin, company accounts
     BudgetsScreen         company and personal budgets (admins)
-    InventoryScreen       Inventory tab (admins): items, buying list, history, places
+    HistoryScreen         History tab (admins): every transaction by day, with search
+    InventoryScreen       More → Inventory (admins): items, buying list, history, places
     InventoryItemScreens  one item, and the form that adds or changes it
     StockScreens          receive / issue / return / transfer / count / scrap
-    SettingsScreen        "More": profile, admin panel, upload status, EOD reminder, sign out
+    SettingsScreen        "More": profile, admin panel, inventory, upload status, EOD reminder, sign out
 tests/
   domain.test.ts          domain logic and access levels
   inventory.test.ts       stock logic
@@ -224,7 +225,7 @@ docs/                     Google Cloud, server and APK guides
 
 ## 9. Inventory (Level 1 only)
 
-The **Inventory** tab works like Odoo's inventory: nobody types over a stock figure. Each change is recorded as an operation with its own number, and the stock is what those operations add up to.
+**More → Inventory** works like Odoo's inventory: nobody types over a stock figure. Each change is recorded as an operation with its own number, and the stock is what those operations add up to.
 
 | Button | For | Number |
 |---|---|---|

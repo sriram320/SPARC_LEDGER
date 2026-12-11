@@ -9,7 +9,10 @@ import { Icon, IconButton } from './components/ui';
 import { C, MAX_WIDTH } from './theme';
 import type { StockKind } from './types';
 
-export type Tab = 'dashboard' | 'settle' | 'bills' | 'inventory' | 'more';
+export type Tab = 'dashboard' | 'settle' | 'bills' | 'history' | 'more';
+
+/** The two dashboards of an admin: swipe or tap to change. */
+export type DashboardView = 'personal' | 'company';
 
 export type Route =
   | { name: 'add'; editId?: string; category?: string; scan?: 'camera' | 'library' }
@@ -18,7 +21,8 @@ export type Route =
   | { name: 'budgets' }
   | { name: 'profile' }
   | { name: 'bill'; txnId: string }
-  // Inventory (Level 1 only)
+  // Inventory (Level 1 only), opened from More
+  | { name: 'inventory' }
   | { name: 'item'; itemId: string }
   | { name: 'itemForm'; itemId?: string }
   | { name: 'stock'; kind: StockKind; itemId?: string }
@@ -27,6 +31,8 @@ export type Route =
 interface Nav {
   tab: Tab;
   setTab: (t: Tab) => void;
+  dashboard: DashboardView;
+  setDashboard: (d: DashboardView) => void;
   stack: Route[];
   push: (r: Route) => void;
   pop: () => void;
@@ -43,6 +49,7 @@ export function useNav(): Nav {
 
 export function NavProvider({ children }: { children: ReactNode }) {
   const [tab, setTabState] = useState<Tab>('dashboard');
+  const [dashboard, setDashboard] = useState<DashboardView>('personal');
   const [stack, setStack] = useState<Route[]>([]);
   const push = useCallback((r: Route) => setStack((s) => [...s, r]), []);
   const pop = useCallback(() => setStack((s) => s.slice(0, -1)), []);
@@ -51,7 +58,10 @@ export function NavProvider({ children }: { children: ReactNode }) {
     setStack([]);
     setTabState(t);
   }, []);
-  const value = useMemo(() => ({ tab, setTab, stack, push, pop, replace }), [tab, setTab, stack, push, pop, replace]);
+  const value = useMemo(
+    () => ({ tab, setTab, dashboard, setDashboard, stack, push, pop, replace }),
+    [tab, setTab, dashboard, stack, push, pop, replace],
+  );
   return <NavCtx.Provider value={value}>{children}</NavCtx.Provider>;
 }
 
@@ -77,19 +87,19 @@ const TABS: { key: Tab | 'add'; label: string; icon: string; iconOn: string }[] 
   { key: 'settle', label: 'Settle Up', icon: 'swap-horizontal-outline', iconOn: 'swap-horizontal' },
   { key: 'add', label: '', icon: 'add', iconOn: 'add' },
   { key: 'bills', label: 'Bills', icon: 'receipt-outline', iconOn: 'receipt' },
-  { key: 'inventory', label: 'Inventory', icon: 'cube-outline', iconOn: 'cube' },
+  { key: 'history', label: 'History', icon: 'time-outline', iconOn: 'time' },
   { key: 'more', label: 'More', icon: 'ellipsis-horizontal-circle-outline', iconOn: 'ellipsis-horizontal-circle' },
 ];
 
 /**
- * Level 1: Dashboard · Settle Up · ＋ · Bills · Inventory · More
+ * Level 1: Dashboard · Settle Up · ＋ · Bills · History · More
  * Level 2: Dashboard · Settle Up · ＋ · Bills · More
  * Level 3 (viewer): Dashboard · More
  */
 export function TabBar({ dot, canLog, isAdmin }: { dot: boolean; canLog: boolean; isAdmin: boolean }) {
   const { tab, setTab, push } = useNav();
   const insets = useSafeAreaInsets();
-  const tabs = TABS.filter((t) => (t.key === 'inventory' ? isAdmin : canLog || t.key === 'dashboard' || t.key === 'more'));
+  const tabs = TABS.filter((t) => (t.key === 'history' ? isAdmin : canLog || t.key === 'dashboard' || t.key === 'more'));
   return (
     <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
       <View style={styles.barInner}>

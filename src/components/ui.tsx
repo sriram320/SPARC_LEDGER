@@ -17,6 +17,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { C, MAX_WIDTH, R, S, avatarColor, shadow } from '../theme';
+import { PullScroll } from './PullScroll';
 
 export type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -29,16 +30,17 @@ export function Icon({ name, size = 20, color = C.ink }: { name: string; size?: 
 
 // ----------------------------------------------------------------- layout
 
-export function Page({ children, refresh }: { children: ReactNode; refresh?: ReactNode }) {
+/** A scrolling page. With `onRefresh`, pulling it down refreshes. */
+export function Page({ children, onRefresh }: { children: ReactNode; onRefresh?: () => Promise<unknown> }) {
   return (
-    <ScrollView
+    <PullScroll
       style={{ flex: 1, backgroundColor: C.bg }}
       contentContainerStyle={st.pageContent}
       keyboardShouldPersistTaps="handled"
-      refreshControl={refresh as React.ComponentProps<typeof ScrollView>['refreshControl']}
+      onRefresh={onRefresh}
     >
       <View style={st.pageInner}>{children}</View>
-    </ScrollView>
+    </PullScroll>
   );
 }
 

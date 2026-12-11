@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { budgetUsage, companyCover, primaryBudget } from '../src/domain/budget';
+import { firstOf, txnHistory } from '../src/domain/history';
 import { computeBalances } from '../src/domain/ledger';
 import { parseBillText } from '../src/domain/receiptParse';
 import { simplifyDebts } from '../src/domain/settle';
@@ -294,5 +295,46 @@ describe('access levels', () => {
     assert.equal(canEditTxn(txn({ paidById: 'uday' }), 'rahul', 2), false);
     assert.equal(canEditTxn(txn({ paidById: 'rahul', accountType: 'COMPANY' }), 'rahul', 2), false);
     assert.equal(canEditTxn(txn({ paidById: 'rahul' }), 'rahul', 3), false);
+  });
+});
+
+describe('transaction history', () => {
+  const list = [
+    txn({ id: 'old', date: '2026-12-08', time: '09:00', totalPaise: 100_00, description: 'Lunch at Paradise' }),
+    txn({ id: 'late', time: '18:00', totalPaise: 250_00, description: 'Cab', category: 'Travel', accountType: 'COMPANY' }),
+    txn({ id: 'early', time: '08:00', totalPaise: 50_00, description: 'Tea' }),
+    txn({ id: 'gone', time: '10:00', totalPaise: 999_00, status: 'VOID' }),
+    txn({ id: 'paid', time: '20:00', entryType: 'SETTLEMENT', category: 'Settlement', totalPaise: 70_00, shares: [{ memberId: 'rahul', amountPaise: 70_00 }] }),
+  ];
+
+  it('lists everything, newest first, by day', () => {
+    const h = txnHistory(list);
+    assert.deepEqual(
+      h.days.map((d) => [d.date, d.txns.map((t) => t.id)]),
+      [['2026-12-09', ['paid', 'late', 'gone', 'early']], ['2026-12-08', ['old']]],
+    );
+    assert.equal(h.found, 5);
+  });
+
+  it('adds up spends and settlements separately, without deleted entries', () => {
+    const h = txnHistory(list);
+    assert.deepEqual([h.spentPaise, h.spends, h.settledPaise, h.settlements], [400_00, 3, 70_00, 1]);
+    assert.equal(h.days[0].spentPaise, 300_00);
+  });
+
+  it('filters and searches', () => {
+    assert.equal(txnHistory(list, 'SETTLEMENT').found, 1);
+    assert.equal(txnHistory(list, 'EXPENSE').found, 4);
+    assert.deepEqual(txnHistory(list, 'ALL', ' paradise LUNCH ').days[0].txns.map((t) => t.id), ['old']);
+    assert.equal(txnHistory(list, 'ALL', 'rahul', (t) => t.shares.map((x) => x.memberId).join(' ')).found, 1);
+    assert.deepEqual(txnHistory(list, 'ALL', 'nothing like this').days, []);
+  });
+
+  it('shows only the newest ones first', () => {
+    const { days } = txnHistory(list);
+    assert.deepEqual(firstOf(days, 2).map((d) => d.txns.length), [2]);
+    assert.deepEqual(firstOf(days, 5).map((d) => d.txns.length), [4, 1]);
+    // the day's total still counts the whole day
+    assert.equal(firstOf(days, 2)[0].spentPaise, 300_00);
   });
 });

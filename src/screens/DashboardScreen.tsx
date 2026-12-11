@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { Ring, compactINR } from '../components/Ring';
 import { SyncCard } from '../components/SyncCard';
@@ -22,22 +22,140 @@ import { budgetUsage, describeBudget, primaryBudget } from '../domain/budget';
 import { inPeriod, myStats, pairwiseNet, periodLabel, relationsOf, shiftRef, spendStats, type PeriodMode } from '../domain/stats';
 import { toDateStr } from '../lib/dates';
 import { formatINR } from '../lib/money';
-import { useNav } from '../navigation';
+import { isWeb } from '../lib/platform';
+import { useNav, type DashboardView } from '../navigation';
 import { useStore } from '../state/AppStore';
-import { C, S, categoryColor, categoryIcon } from '../theme';
+import { useRefresh } from '../state/useRefresh';
+import { C, MAX_WIDTH, S, categoryColor, categoryIcon } from '../theme';
 import { COMPANY_ID, SETTLEMENT_CATEGORY, type Transaction } from '../types';
 
 /**
  * Each level sees a different dashboard:
- *   Admin            → everything: personal + company spending, budgets, company accountability
+ *   Admin            → two tabs, side by side: Personal (the same one members have), then Company
+ *                      (personal + company spending, budgets, company accountability)
  *   Member / Viewer  → only their own and member-to-member figures (no company budget or totals)
  */
 export function DashboardScreen() {
   const { perms } = useStore();
-  return perms.isAdmin ? <AdminDashboard /> : <MemberDashboard />;
+  return perms.isAdmin ? <AdminDashboards /> : <PersonalDashboard />;
 }
 
-function AdminDashboard() {
+
+/**
+ * Web: swiping right on the first tab would make the browser go back a page and
+ * leave the app. keepGesturesInApp() asks it not to; this makes sure.
+ */
+function useNoSwipeBack(pager: React.RefObject<ScrollViewInstance | null>) {
+  useEffect(() => {
+    if (!isWeb) return;
+    const el = pager.current?.getScrollableNode() as unknown as HTMLElement | undefined;
+    if (!el) return;
+    let start: { x: number; y: number } | null = null;
+    let blocked = false;
+    const begin = (e: TouchEvent) => {
+      const t = e.touches[0];
+      blocked = false;
+      start = t && e.touches.length === 1 && el.scrollLeft <= 0 ? { x: t.clientX, y: t.clientY } : null;
+    };
+    const move = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (!start || !t) return;
+      const dx = t.clientX - start.x;
+      if (dx > 0 && dx > Math.abs(t.clientY - start.y)) blocked = true;
+      if (blocked && e.cancelable) e.preventDefault();
+    };
+    el.addEventListener('touchstart', begin, { passive: true });
+    el.addEventListener('touchmove', move, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', begin);
+      el.removeEventListener('touchmove', move);
+    };
+  }, [pager]);
+}
+
+const VIEWS: DashboardView[] = ['personal', 'company'];
+
+/** Personal | Company: tap a tab, or swipe left and right. */
+function AdminDashboards() {
+  const { dashboard, setDashboard } = useNav();
+  const pager = useRef<ScrollViewInstance>(null);
+  useNoSwipeBack(pager);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const width = size.width;
+  /** Where it is scrolling to by itself: the pages passed on the way don't count. */
+  const target = useRef<number | null>(null);
+  /** The page on screen. */
+  const shown = useRef<DashboardView>('personal');
+
+  // First layout, coming back to the dashboard, or a resized window: show the chosen one.
+  useEffect(() => {
+    if (!width) return;
+    shown.current = dashboard;
+    pager.current?.scrollTo({ x: VIEWS.indexOf(dashboard) * width, animated: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [width]);
+
+  // A tab was tapped, or "back" was pressed: slide there.
+  useEffect(() => {
+    if (!width || shown.current === dashboard) return;
+    shown.current = dashboard;
+    target.current = VIEWS.indexOf(dashboard);
+    pager.current?.scrollTo({ x: target.current * width, animated: true });
+  }, [dashboard, width]);
+
+  const scrolled = (x: number) => {
+    if (!width) return;
+    if (target.current !== null) {
+      if (Math.abs(x - target.current * width) < 2) target.current = null;
+      return;
+    }
+    const view = VIEWS[Math.round(x / width)];
+    if (!view || view === shown.current) return;
+    shown.current = view;
+    setDashboard(view);
+  };
+
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={styles.tabs}>
+        <View style={styles.tabsInner}>
+          <Segmented<DashboardView>
+            value={dashboard}
+            onChange={setDashboard}
+            activeColor={C.accent}
+            options={[
+              { value: 'personal', label: 'Personal' },
+              { value: 'company', label: 'Company' },
+            ]}
+          />
+        </View>
+      </View>
+      <View style={{ flex: 1 }} onLayout={(e) => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
+        <ScrollView
+          ref={pager}
+          horizontal
+          pagingEnabled
+          style={{ flex: 1 }}
+          showsHorizontalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onTouchStart={() => {
+            target.current = null;
+          }}
+          onScroll={(e) => scrolled(e.nativeEvent.contentOffset.x)}
+        >
+          {/* each one a direct child: the pager makes a page of every child */}
+          <View style={size}>{width ? <PersonalDashboard /> : null}</View>
+          <View style={size}>{width ? <CompanyDashboard /> : null}</View>
+        </ScrollView>
+      </View>
+    </View>
+  );
+}
+
+// ====================================================================== company (admins)
+
+function CompanyDashboard() {
+  const refresh = useRefresh();
   const { data, meId, activeMembers, balances, nameOf, avatarOf, categories } = useStore();
   const { push, setTab } = useNav();
   const today = toDateStr();
@@ -87,7 +205,7 @@ function AdminDashboard() {
     t.entryType === 'EXPENSE' ? push({ name: 'add', editId: t.id }) : setTab('settle');
 
   return (
-    <Page>
+    <Page onRefresh={refresh}>
       {/* ---------------------------------------------------------- summary card */}
       <Card style={{ paddingHorizontal: S.md }}>
         <Row style={{ justifyContent: 'space-between' }}>
@@ -360,9 +478,10 @@ function AdminDashboard() {
   );
 }
 
-// ====================================================================== members & viewers
+// ====================================================================== personal (everyone)
 
-function MemberDashboard() {
+function PersonalDashboard() {
+  const refresh = useRefresh();
   const { data, me, meId, perms, activeMembers, balances, nameOf, avatarOf, categories } = useStore();
   const { push } = useNav();
   const today = toDateStr();
@@ -390,7 +509,7 @@ function MemberDashboard() {
   const legendCats = [...new Set([...Object.keys(stats.shareByCategory), ...Object.keys(stats.paidByCategory)])];
 
   return (
-    <Page>
+    <Page onRefresh={refresh}>
       <Card style={{ paddingHorizontal: S.md }}>
         <Row style={{ justifyContent: 'space-between' }}>
           <IconButton name="today-outline" label="Jump to today" onPress={() => setRef(today)} />
@@ -414,7 +533,7 @@ function MemberDashboard() {
         </View>
         <Row style={{ justifyContent: 'space-between', marginTop: S.md, paddingHorizontal: S.sm }}>
           <Overline>{me ? `${me.name.split(' ')[0]}’s summary` : 'My summary'}</Overline>
-          <Text style={styles.levelTag}>{perms.level === 3 ? 'VIEWER' : 'MEMBER'}</Text>
+          <Text style={styles.levelTag}>{me?.isOwner ? 'OWNER' : perms.isAdmin ? 'ADMIN' : perms.level === 3 ? 'VIEWER' : 'MEMBER'}</Text>
         </Row>
         <Row style={{ justifyContent: 'space-around', marginTop: S.md }}>
           <Ring segments={segs(stats.shareByCategory)} total={ringTotal} centerTop={compactINR(stats.mySharePaise)} centerBottom="my share" label="My spend" labelColor={C.personal} />
@@ -535,6 +654,8 @@ function Bar({ label, value, total, color }: { label: string; value: number; tot
 }
 
 const styles = StyleSheet.create({
+  tabs: { alignItems: 'center', backgroundColor: C.bg },
+  tabsInner: { width: '100%', maxWidth: MAX_WIDTH, paddingHorizontal: S.lg, paddingTop: S.sm },
   period: { fontSize: 19, fontWeight: '800', color: C.ink, minWidth: 96, textAlign: 'center' },
   page: { paddingVertical: 4 },
   legend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12, marginTop: S.md },

@@ -9,10 +9,12 @@ import { formatINR } from '../lib/money';
 import { confirmAsync } from '../lib/platform';
 import { useNav } from '../navigation';
 import { useStore } from '../state/AppStore';
+import { useRefresh } from '../state/useRefresh';
 import { C, S } from '../theme';
 import { COMPANY_ID } from '../types';
 
 export function BalancesScreen() {
+  const refresh = useRefresh();
   const { balances, data, activeMembers, nameOf, avatarOf, voidTransaction, meId, perms } = useStore();
   const { push } = useNav();
   const toast = useToast();
@@ -26,7 +28,7 @@ export function BalancesScreen() {
     .slice(0, 15);
 
   return (
-    <Page>
+    <Page onRefresh={refresh}>
       <Title>Settle up</Title>
       <Muted>
         Debts are simplified so the team needs the fewest payments.
