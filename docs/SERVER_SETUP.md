@@ -39,7 +39,7 @@ The server is two files:
    SPARC Ledger is set up. Owner: uday@… · Organisation code: SPARC-7KQ2M9
    ```
 
-The Sheet now has these tabs: `Master_Ledger`, `Settlement_Summary`, `Company_Audit`, `Bills`, `Budgets`, `Members`, `Categories`.
+The Sheet now has 13 sheets, from `Company_Overview` (first) to `Activity_Log` (last). The README lists what each one holds.
 
 ## 3. Deploy it as a web app
 

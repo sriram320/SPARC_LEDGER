@@ -9,11 +9,15 @@ import type {
   Budget,
   CustomCategory,
   GoogleSession,
+  Inventory,
+  InventoryItem,
   LedgerData,
   Member,
   OrgInfo,
+  Quant,
   ReceiptInfo,
   Settings,
+  StockMove,
   Transaction,
 } from '../types';
 
@@ -30,7 +34,7 @@ export function defaultOrg(): OrgInfo {
 }
 
 export function defaultData(): LedgerData {
-  return { me: null, members: [], transactions: [], categories: [], budgets: [], org: defaultOrg() };
+  return { me: null, members: [], transactions: [], categories: [], budgets: [], inventory: null, org: defaultOrg() };
 }
 
 export function defaultSettings(): Settings {
@@ -122,6 +126,68 @@ export function normaliseOrg(o: Partial<OrgInfo> | null | undefined): OrgInfo {
 const list = <T, R>(v: T[] | undefined, fn: (x: T) => R | null): R[] =>
   (Array.isArray(v) ? v : []).map(fn).filter((x): x is R => !!x);
 
+const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+function normaliseItem(i: Partial<InventoryItem> | null | undefined): InventoryItem | null {
+  if (!i || !i.id || !i.name) return null;
+  return {
+    id: str(i.id),
+    name: str(i.name),
+    sku: str(i.sku),
+    category: str(i.category) || 'General',
+    unit: str(i.unit) || 'pcs',
+    costPaise: Math.round(num(i.costPaise)),
+    minQty: num(i.minQty),
+    maxQty: num(i.maxQty),
+    vendor: str(i.vendor),
+    notes: str(i.notes),
+    tracking: i.tracking === 'LOT' || i.tracking === 'SERIAL' ? i.tracking : 'NONE',
+    active: i.active !== false,
+    createdAt: str(i.createdAt),
+    updatedAt: str(i.updatedAt),
+  };
+}
+
+const KINDS: StockMove['kind'][] = ['RECEIPT', 'ISSUE', 'RETURN', 'TRANSFER', 'ADJUST', 'SCRAP'];
+
+function normaliseMove(m: Partial<StockMove> | null | undefined): StockMove | null {
+  if (!m || !m.id || !m.itemId || !m.kind || !KINDS.includes(m.kind)) return null;
+  return {
+    id: str(m.id),
+    opId: str(m.opId),
+    ref: str(m.ref),
+    kind: m.kind,
+    itemId: str(m.itemId),
+    lot: str(m.lot),
+    qty: num(m.qty),
+    from: str(m.from),
+    to: str(m.to),
+    unitCostPaise: Math.round(num(m.unitCostPaise)),
+    date: str(m.date),
+    time: str(m.time),
+    partner: str(m.partner),
+    note: str(m.note),
+    byName: str(m.byName),
+    createdAt: str(m.createdAt),
+    status: m.status === 'VOID' ? 'VOID' : 'ACTIVE',
+    ...(m.kind === 'ADJUST' ? { before: num(m.before), counted: num(m.counted) } : {}),
+  };
+}
+
+const normaliseQuant = (q: Partial<Quant> | null | undefined): Quant | null =>
+  q && q.itemId && q.location ? { itemId: str(q.itemId), location: str(q.location), lot: str(q.lot), qty: num(q.qty) } : null;
+
+export function normaliseInventory(v: Partial<Inventory> | null | undefined): Inventory | null {
+  if (!v || !Array.isArray(v.items)) return null;
+  return {
+    asOf: str(v.asOf),
+    items: list(v.items, normaliseItem),
+    quants: list(v.quants, normaliseQuant),
+    moves: list(v.moves, normaliseMove),
+    locations: list(v.locations, (l) => str(l) || null),
+  };
+}
+
 export function normaliseData(parsed: Partial<LedgerData>): LedgerData {
   return {
     me: normaliseMember(parsed.me),
@@ -129,6 +195,7 @@ export function normaliseData(parsed: Partial<LedgerData>): LedgerData {
     transactions: list(parsed.transactions, normaliseTxn),
     categories: list(parsed.categories, normaliseCategory),
     budgets: list(parsed.budgets, normaliseBudget),
+    inventory: normaliseInventory(parsed.inventory),
     org: normaliseOrg(parsed.org),
   };
 }

@@ -15,9 +15,10 @@ import { AppState, Platform } from 'react-native';
 import { ApiError, call, isAuthError, isOffline, type LoginResponse, type ProfileInput } from '../api/client';
 import { buildSummaryRows, nameResolver } from '../api/summary';
 import type { AvatarInfo } from '../components/ui';
-import { applySyncResult, runSync, uploadedLocalRefs, type SyncReport } from '../api/sync';
+import { applySyncResult, newerInventory, runSync, uploadedLocalRefs, type SyncReport } from '../api/sync';
 import { PULL_EVERY_MS, PUSH_DELAY_MS, SPARC_API_URL } from '../config';
 import { budgetUsage } from '../domain/budget';
+import type { StockOperation } from '../domain/inventory';
 import { permsFor, type Perms } from '../domain/access';
 import { computeBalances, type Balances } from '../domain/ledger';
 import { googleAuth } from '../google/auth';
@@ -33,6 +34,7 @@ import {
   loadSession,
   loadSettings,
   normaliseBudget,
+  normaliseInventory,
   normaliseMember,
   normaliseOrg,
   forgetOtherServerData,
@@ -47,6 +49,8 @@ import {
   SETTLEMENT_CATEGORY,
   type Budget,
   type GoogleSession,
+  type Inventory,
+  type InventoryItem,
   type LedgerData,
   type Member,
   type OrgInfo,
@@ -70,6 +74,7 @@ export type ExpenseDraft = Pick<
   | 'receipt'
 >;
 
+export type ItemInput = Omit<InventoryItem, 'createdAt' | 'updatedAt'>;
 export type MemberPatch = Partial<Pick<Member, 'level' | 'adminUntil' | 'status'>>;
 
 interface Store {
@@ -111,6 +116,13 @@ interface Store {
   saveBudget: (b: Omit<Budget, 'id' | 'updatedAt'>, id?: string) => Promise<void>;
   setCompanyAccounts: (accounts: string[]) => Promise<void>;
   newOrgCode: () => Promise<void>;
+
+  /** Inventory (Level 1). `opening` puts the stock of a new item on the shelf. */
+  saveItem: (item: ItemInput, opening?: { id: string; qty: number; location: string }) => Promise<void>;
+  /** Resolves with the reference, e.g. IN/00004. */
+  postStock: (op: StockOperation) => Promise<string>;
+  undoStock: (opId: string) => Promise<void>;
+  setLocation: (name: string, remove?: boolean) => Promise<void>;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -546,6 +558,55 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const setCompanyAccounts = useCallback((accounts: string[]) => updateOrg({ companyAccounts: accounts }), [updateOrg]);
   const newOrgCode = useCallback(() => updateOrg({ newCode: true }), [updateOrg]);
 
+  // --------------------------------------------------------------- inventory (admins; needs a connection)
+
+  const inventoryCall = useCallback(
+    async (action: string, payload: Record<string, unknown>): Promise<Inventory | null> => {
+      const s = requireSession();
+      let res: { inventory: Inventory };
+      try {
+        res = await call<{ inventory: Inventory }>(action, { token: s.apiToken, ...payload });
+      } catch (e) {
+        if (isOffline(e)) throw new ApiError('No internet connection. Stock changes need one: please try again.', 'OFFLINE');
+        if (e instanceof ApiError && e.code === 'BAD_REQUEST' && e.message.startsWith('Unknown request')) {
+          throw new ApiError('The Google Sheet script has to be updated before inventory works.', 'BAD_REQUEST');
+        }
+        throw e;
+      }
+      return commitData((d) => ({ ...d, inventory: newerInventory(d.inventory, normaliseInventory(res.inventory)) })).inventory;
+    },
+    [commitData, requireSession],
+  );
+  const saveItem = useCallback(
+    async (item: ItemInput, opening?: { id: string; qty: number; location: string }) => {
+      const now = new Date();
+      await inventoryCall('admin.item', {
+        item,
+        ...(opening ? { opening: { ...opening, date: toDateStr(now), time: toTimeStr(now) } } : {}),
+      });
+    },
+    [inventoryCall],
+  );
+  const postStock = useCallback(
+    async (op: StockOperation) => {
+      const inv = await inventoryCall('admin.stock', { op });
+      return inv?.moves.find((m) => m.opId === op.id)?.ref ?? '';
+    },
+    [inventoryCall],
+  );
+  const undoStock = useCallback(
+    async (opId: string) => {
+      await inventoryCall('admin.stockUndo', { opId });
+    },
+    [inventoryCall],
+  );
+  const setLocation = useCallback(
+    async (name: string, remove = false) => {
+      await inventoryCall('admin.location', { name, remove });
+    },
+    [inventoryCall],
+  );
+
   const value: Store = {
     ready,
     data,
@@ -580,6 +641,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     saveBudget,
     setCompanyAccounts,
     newOrgCode,
+    saveItem,
+    postStock,
+    undoStock,
+    setLocation,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

@@ -16,7 +16,7 @@ import { COMPANY_ID, type AccessLevel, type Member, type Transaction } from '../
 
 export const LEVEL_NAMES: Record<AccessLevel, string> = { 1: 'Admin', 2: 'Member', 3: 'Viewer' };
 export const LEVEL_HELP: Record<AccessLevel, string> = {
-  1: 'Everything: members & access, company budgets and spending',
+  1: 'Everything: members & access, company budgets and spending, inventory',
   2: 'Logs own spends, settles own debts and credits',
   3: 'Views the dashboard only',
 };

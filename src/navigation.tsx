@@ -7,8 +7,9 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, IconButton } from './components/ui';
 import { C, MAX_WIDTH } from './theme';
+import type { StockKind } from './types';
 
-export type Tab = 'dashboard' | 'settle' | 'bills' | 'more';
+export type Tab = 'dashboard' | 'settle' | 'bills' | 'inventory' | 'more';
 
 export type Route =
   | { name: 'add'; editId?: string; category?: string; scan?: 'camera' | 'library' }
@@ -16,7 +17,12 @@ export type Route =
   | { name: 'admin' }
   | { name: 'budgets' }
   | { name: 'profile' }
-  | { name: 'bill'; txnId: string };
+  | { name: 'bill'; txnId: string }
+  // Inventory (Level 1 only)
+  | { name: 'item'; itemId: string }
+  | { name: 'itemForm'; itemId?: string }
+  | { name: 'stock'; kind: StockKind; itemId?: string }
+  | { name: 'stockOp'; opId: string };
 
 interface Nav {
   tab: Tab;
@@ -71,17 +77,19 @@ const TABS: { key: Tab | 'add'; label: string; icon: string; iconOn: string }[] 
   { key: 'settle', label: 'Settle Up', icon: 'swap-horizontal-outline', iconOn: 'swap-horizontal' },
   { key: 'add', label: '', icon: 'add', iconOn: 'add' },
   { key: 'bills', label: 'Bills', icon: 'receipt-outline', iconOn: 'receipt' },
+  { key: 'inventory', label: 'Inventory', icon: 'cube-outline', iconOn: 'cube' },
   { key: 'more', label: 'More', icon: 'ellipsis-horizontal-circle-outline', iconOn: 'ellipsis-horizontal-circle' },
 ];
 
 /**
- * Level 1 & 2: Dashboard · Settle Up · ＋ · Bills · More
+ * Level 1: Dashboard · Settle Up · ＋ · Bills · Inventory · More
+ * Level 2: Dashboard · Settle Up · ＋ · Bills · More
  * Level 3 (viewer): Dashboard · More
  */
-export function TabBar({ dot, canLog }: { dot: boolean; canLog: boolean }) {
+export function TabBar({ dot, canLog, isAdmin }: { dot: boolean; canLog: boolean; isAdmin: boolean }) {
   const { tab, setTab, push } = useNav();
   const insets = useSafeAreaInsets();
-  const tabs = canLog ? TABS : TABS.filter((t) => t.key === 'dashboard' || t.key === 'more');
+  const tabs = TABS.filter((t) => (t.key === 'inventory' ? isAdmin : canLog || t.key === 'dashboard' || t.key === 'more'));
   return (
     <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
       <View style={styles.barInner}>
@@ -105,7 +113,9 @@ export function TabBar({ dot, canLog }: { dot: boolean; canLog: boolean }) {
                 <Icon name={on ? t.iconOn : t.icon} size={24} color={on ? C.accent : C.sub} />
                 {t.key === 'more' && dot ? <View style={styles.dot} /> : null}
               </View>
-              <Text style={[styles.tabLabel, on && { color: C.accent }]}>{t.label}</Text>
+              <Text style={[styles.tabLabel, isAdmin && { fontSize: 10.5 }, on && { color: C.accent }]} numberOfLines={1}>
+                {t.label}
+              </Text>
             </Pressable>
           );
         })}

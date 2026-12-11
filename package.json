@@ -9,7 +9,7 @@
     "android": "expo start --android",
     "export:web": "expo export -p web",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test tests/domain.test.ts tests/server.test.ts",
+    "test": "node --import tsx --test tests/domain.test.ts tests/inventory.test.ts tests/server.test.ts",
     "server": "node server/dev-server.js",
     "build:apk": "eas build -p android --profile preview",
     "lint": "expo lint"

@@ -13,8 +13,8 @@
  * the LATEST local data, so anything logged during a sync is never lost.
  */
 import { KEEP_LOCAL_AFTER_UPLOAD, receiptBase64 } from '../receipts/receiptStore';
-import { normaliseBudget, normaliseCategory, normaliseMember, normaliseOrg, normaliseTxn } from '../storage/db';
-import type { CustomCategory, GoogleSession, LedgerData, Transaction } from '../types';
+import { normaliseBudget, normaliseCategory, normaliseInventory, normaliseMember, normaliseOrg, normaliseTxn } from '../storage/db';
+import type { CustomCategory, GoogleSession, Inventory, LedgerData, Transaction } from '../types';
 import { call, isAuthError, isOffline, type SyncResponse } from './client';
 import type { Cell } from './summary';
 
@@ -126,11 +126,16 @@ export async function runSync(
   };
 }
 
+/** A slow sync must not bring back the stock from before a change made meanwhile. */
+export function newerInventory(local: Inventory | null, received: Inventory | null): Inventory | null {
+  return local && received && local.asOf > received.asOf ? local : received;
+}
+
 /** Merge the server's answer into the latest local data. */
 export function applySyncResult(latest: LedgerData, out: SyncOutcome): LedgerData {
   const r = out.response;
   const me = normaliseMember(r.me);
-  if (!r.access) return { ...latest, me, org: { ...latest.org, name: r.org?.name || latest.org.name } };
+  if (!r.access) return { ...latest, me, inventory: null, org: { ...latest.org, name: r.org?.name || latest.org.name } };
 
   const accepted = new Set(r.accepted ?? []);
   const refused = new Map((r.rejected ?? []).map((x) => [x.id, x.reason]));
@@ -184,6 +189,7 @@ export function applySyncResult(latest: LedgerData, out: SyncOutcome): LedgerDat
     transactions: txns,
     categories: [...cats.values()],
     budgets: (r.budgets ?? []).map(normaliseBudget).filter((b): b is NonNullable<typeof b> => !!b),
+    inventory: newerInventory(latest.inventory, normaliseInventory(r.inventory)),
     org: normaliseOrg({ ...latest.org, ...r.org }),
   };
 }

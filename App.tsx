@@ -13,6 +13,9 @@ import { BalancesScreen } from './src/screens/BalancesScreen';
 import { BillDetailScreen, BillsScreen } from './src/screens/BillsScreen';
 import { BudgetsScreen } from './src/screens/BudgetsScreen';
 import { DashboardScreen } from './src/screens/DashboardScreen';
+import { InventoryScreen } from './src/screens/InventoryScreen';
+import { ItemFormScreen, ItemScreen } from './src/screens/InventoryItemScreens';
+import { StockOpScreen, StockScreen } from './src/screens/StockScreens';
 import { MemberDetailScreen } from './src/screens/MemberDetailScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { AppStoreProvider, useStore } from './src/state/AppStore';
@@ -69,6 +72,14 @@ function RouteScreen({ route }: { route: Route }) {
       return <BudgetsScreen />;
     case 'bill':
       return <BillDetailScreen txnId={route.txnId} />;
+    case 'item':
+      return <ItemScreen itemId={route.itemId} />;
+    case 'itemForm':
+      return <ItemFormScreen itemId={route.itemId} />;
+    case 'stock':
+      return <StockScreen kind={route.kind} presetItemId={route.itemId} />;
+    case 'stockOp':
+      return <StockOpScreen opId={route.opId} />;
   }
 }
 
@@ -85,8 +96,9 @@ function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A viewer has no Settle / Bills tabs.
-  const tab = !perms.canLog && (nav.tab === 'settle' || nav.tab === 'bills') ? 'dashboard' : nav.tab;
+  // A viewer has no Settle / Bills tabs; only admins have Inventory.
+  const hidden = (!perms.canLog && (nav.tab === 'settle' || nav.tab === 'bills')) || (!perms.isAdmin && nav.tab === 'inventory');
+  const tab = hidden ? 'dashboard' : nav.tab;
 
   // Android hardware back: close detail screens, then return to the dashboard.
   useEffect(() => {
@@ -106,7 +118,9 @@ function Shell() {
   }, [nav]);
 
   const top = nav.stack[nav.stack.length - 1];
-  if (top) {
+  // Admin access can end while an inventory screen is open.
+  const inventoryRoute = top && ['item', 'itemForm', 'stock', 'stockOp'].includes(top.name);
+  if (top && (perms.isAdmin || !inventoryRoute)) {
     return (
       <View style={{ flex: 1, backgroundColor: C.bg }}>
         <RouteScreen key={JSON.stringify(top)} route={top} />
@@ -120,9 +134,10 @@ function Shell() {
         {tab === 'dashboard' ? <DashboardScreen /> : null}
         {tab === 'settle' ? <BalancesScreen /> : null}
         {tab === 'bills' ? <BillsScreen /> : null}
+        {tab === 'inventory' ? <InventoryScreen /> : null}
         {tab === 'more' ? <SettingsScreen /> : null}
       </View>
-      <TabBar dot={pendingCount > 0 || refusedCount > 0 || requests > 0} canLog={perms.canLog} />
+      <TabBar dot={pendingCount > 0 || refusedCount > 0 || requests > 0} canLog={perms.canLog} isAdmin={perms.isAdmin} />
     </View>
   );
 }

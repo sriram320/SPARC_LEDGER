@@ -5,6 +5,7 @@ Each person logs what they paid and how (Cash, UPI, cards or their own named acc
 
 - **Works offline.** Entries are saved on the phone first and upload by themselves when the network is back.
 - **Access levels.** Admin (Level 1), Member (Level 2) and Viewer (Level 3), each with its own dashboard.
+- **Inventory.** Admins keep the company's stock in the app: receive, issue, return, transfer, count, scrap, and a buying list.
 - **Company figures stay private.** Only admins see company budgets and company totals; the server never sends them to anyone else.
 
 | | Web (GitHub Pages / localhost) | Android APK |
@@ -20,7 +21,7 @@ Each person logs what they paid and how (Cash, UPI, cards or their own named acc
 | Level | Who | Can |
 |---|---|---|
 | **Owner** (Level 1) | Uday Kiran Reddy, with either of his Google accounts (set in `apps-script/Config.gs`); the same person either way | Everything an admin can, plus: make someone an admin (permanently or until a date), remove admin, change the organisation code. Owns the Google Sheet. |
-| **1 · Admin** | People Uday makes admin | Approve and decline join requests, set levels, remove members, company accounts and budgets, log company spending and company sponsorship, edit any entry, see company totals |
+| **1 · Admin** | People Uday makes admin | Approve and decline join requests, set levels, remove members, company accounts and budgets, log company spending and company sponsorship, edit any entry, see company totals, run the inventory |
 | **2 · Member** | Approved teammates | Log their own spending from their own accounts, settle their own debts and credits, see their own and interpersonal balances |
 | **3 · Viewer** | Approved read-only people | See their dashboard only |
 
@@ -115,7 +116,7 @@ Members log only their own spending from their personal accounts, without compan
   - on Android, also in the background while the app is closed, when Android allows it
 - Each upload also downloads the team's latest entries and updates the Google Sheet.
 - An entry the server refuses (for example, it was logged for someone else) stays on the device marked **NOT ACCEPTED** with the reason, so it can be fixed.
-- Admin-panel actions (approving people, levels, budgets) need a connection, because they change other people's access.
+- Admin-panel actions (approving people, levels, budgets) need a connection, because they change other people's access. So do inventory changes, because the server checks them against what is really in stock.
 - **Signing out deletes the data stored on this device.** The app warns first if some entries haven't uploaded yet.
 
 ---
@@ -124,11 +125,18 @@ Members log only their own spending from their personal accounts, without compan
 
 | Tab | Contents |
 |---|---|
-| `Master_Ledger` | One row per entry: `Transaction_ID`, `Date`, `Time`, `Paid_By`, `Account_Type`, `Bank_Details`, `Category`, `Description`, `Total_Bill`, `Company_Sponsored_Amount`, `Net_Splittable_Amount`, `Split_Among`, `Per_Person_Share`, `Sync_Timestamp`, then the split data, status, bill link and bill text |
-| `Settlement_Summary` | Who owes whom, the member × member matrix, net per person, company spend vs reimbursements and budget usage. Updated when an admin's app uploads. |
-| `Company_Audit` | Only rows where `Account_Type = Company` or `Company_Sponsored_Amount > 0` |
+| `Company_Overview` | Company money this month and all time, each budget with what is spent and left, spending by category, and the last 12 months. Change the yellow date cell to see another month. |
+| `Budgets` | Every budget and its limit |
+| `Company_Expenses` | Only the entries that involve company money |
+| `Master_Ledger` | Every entry: `Transaction_ID`, `Date`, `Time`, `Paid_By`, `Account_Type`, `Bank_Details`, `Category`, `Description`, `Total_Bill`, `Company_Sponsored_Amount`, `Net_Splittable_Amount`, `Split_Among`, `Per_Person_Share`, `Sync_Timestamp`, then the split data, status, bill link and bill text |
+| `Member_Summary` | One line per person: paid, own share, settlements, balance with the team and with the company |
+| `Member_Expenses` | Each person's own expenses and settlements, entry by entry |
+| `Settlement_Summary` | Who pays whom. Updated when an admin's app uploads. |
 | `Bills` | Every entry with a bill photo: a Drive link to the photo, plus the text extracted from it |
-| `Members`, `Budgets`, `Categories` | People and their access levels, company budgets, custom categories |
+| `Inventory` | Every item: code, category, how many, where, reorder level, cost and stock value |
+| `Stock_Moves` | Every time stock came in, went out, moved, was counted or scrapped |
+| `Members`, `Categories` | People and their access levels, custom categories |
+| `Activity_Log` | Every sign-in and every change (entries, members, budgets, accounts, stock) with date, time, who, and old → new values. Newest first. |
 
 Bill photos go to the **SPARC Ledger Bills** folder in Uday's Drive. Don't edit the data tabs by hand: the hidden last column is what the app reads, and the visible columns are rewritten from it. Correct entries in the app.
 
@@ -182,6 +190,7 @@ src/
     settle.ts             minimum cash-flow debt simplification
     stats.ts              day/month/all spend stats, a person's own stats, who owes whom
     budget.ts             budget windows, usage and company cover
+    inventory.ts          stock totals, low-stock alerts, buying list, the stock form
     receiptParse.ts       finds total / date / merchant in bill text
   google/                 Sign in with Google: auth.ts (web), auth.native.ts (Android)
   lib/                    money, dates, ids, network status, share/confirm helpers
@@ -199,9 +208,13 @@ src/
     BillsScreen           bill photos, extracted text, upload status
     AdminScreen           admin panel: org code, join requests, levels, temporary admin, company accounts
     BudgetsScreen         company and personal budgets (admins)
+    InventoryScreen       Inventory tab (admins): items, buying list, history, places
+    InventoryItemScreens  one item, and the form that adds or changes it
+    StockScreens          receive / issue / return / transfer / count / scrap
     SettingsScreen        "More": profile, admin panel, upload status, EOD reminder, sign out
 tests/
   domain.test.ts          domain logic and access levels
+  inventory.test.ts       stock logic
   server.test.ts          the server script: joining, levels, what each level can see and change
 docs/                     Google Cloud, server and APK guides
 .github/workflows/        GitHub Pages deployment of the web app
@@ -209,7 +222,27 @@ docs/                     Google Cloud, server and APK guides
 
 ---
 
-## 9. Known limits
+## 9. Inventory (Level 1 only)
+
+The **Inventory** tab works like Odoo's inventory: nobody types over a stock figure. Each change is recorded as an operation with its own number, and the stock is what those operations add up to.
+
+| Button | For | Number |
+|---|---|---|
+| **Receive** | New stock coming in. Updates the item's average cost. | `IN/00001` |
+| **Issue** | Stock going to a person or project. Never more than there is. | `OUT/00001` |
+| **Return** | Something issued comes back | `RET/00001` |
+| **Transfer** | From one place to another | `INT/00001` |
+| **Count** | Type what is really there; the app corrects the difference | `ADJ/00001` |
+| **Scrap** | Damaged, expired or lost | `SCR/00001` |
+
+- **Items:** name, category, unit, cost, vendor and a code (made automatically). An item can be tracked by lot or by serial number.
+- **To buy:** items at or below "Reorder at", with how many reach "Fill up to".
+- **Places:** where stock is kept. The first is **Main store**.
+- **Mistakes:** open the operation in **History** and cancel it. It stays in the history, marked as cancelled. It can't be cancelled once that stock has been used.
+
+---
+
+## 10. Known limits
 
 - On the web, uploads happen while the app is open in a tab. On Android, the background task also uploads when the app is closed, as often as Android allows (at least 15 minutes apart).
 - A Google sign-in to the app lasts 30 days; then the app asks again. Entries made meanwhile stay on the device.

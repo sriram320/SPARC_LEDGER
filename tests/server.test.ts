@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, it } from 'node:test';
 import vm from 'node:vm';
+import { computeBalances } from '../src/domain/ledger';
+import type { Member, Transaction } from '../src/types';
 
 type Rec = Record<string, unknown>;
 type Gs = {
@@ -16,6 +18,9 @@ type Gs = {
   OWNER_EMAILS: string[];
   SHEET_ID: string;
   TAB: Record<string, string>;
+  memberExpenseRows_: (txns: unknown[], nameOf: (id: string) => string) => (string | number)[][];
+  templateTabs_: () => { name: string }[];
+  overviewSheet_: (end: string) => { rows: (string | number)[][] };
 };
 
 const gs = {} as Gs;
@@ -25,6 +30,7 @@ gs.OWNER_EMAILS = ['uday@sparc.test', 'uday.second@gmail.test'];
 
 let tables: Record<string, Rec[]> = {};
 let props = { orgCode: '', companyAccounts: [] as string[] };
+let logs: string[][] = []; // Activity_Log, newest first
 let today = '2026-12-09';
 const secret = 'test-secret';
 
@@ -38,12 +44,23 @@ const env = {
         categories: tables.categories ?? [],
       }),
     ),
+  loadInventory: () => JSON.parse(JSON.stringify({ items: tables.items ?? [], moves: tables.moves ?? [] })),
   writeTable: (name: string, headers: string[], rows: unknown[][]) => {
     const json = headers.indexOf('Record_JSON');
-    const key = { Master_Ledger: 'txns', Members: 'members', Budgets: 'budgets', Categories: 'categories' }[name];
+    const key = {
+      Master_Ledger: 'txns',
+      Members: 'members',
+      Budgets: 'budgets',
+      Categories: 'categories',
+      Inventory: 'items',
+      Stock_Moves: 'moves',
+    }[name];
     if (key && json >= 0) tables[key] = rows.map((r) => JSON.parse(String(r[json])));
   },
   writeSummary: () => undefined,
+  appendLog: (rows: string[][]) => {
+    logs = [...JSON.parse(JSON.stringify(rows)), ...logs];
+  },
   loadProps: () => JSON.parse(JSON.stringify(props)),
   saveProps: (p: typeof props) => {
     props = JSON.parse(JSON.stringify(p));
@@ -109,6 +126,7 @@ const sync = (token: string, transactions: Rec[] = []) => call({ action: 'sync',
 
 beforeEach(async () => {
   tables = {};
+  logs = [];
   props = { orgCode: '', companyAccounts: [] };
   today = '2026-12-09';
   owner = await login('uday@sparc.test', 'Uday');
@@ -288,5 +306,234 @@ describe('server: admin access', () => {
     const rahul = await joinAs('rahul@sparc.test', 'Rahul', 2);
     call({ action: 'admin.member', token: owner, memberId: rahul.id, patch: { status: 'REMOVED' } });
     assert.equal(sync(rahul.token).access, false);
+  });
+});
+
+describe('server: inventory', () => {
+  type Inv = {
+    items: Rec[];
+    quants: { itemId: string; location: string; lot: string; qty: number }[];
+    moves: Rec[];
+    locations: string[];
+    asOf: string;
+  };
+  const invOf = (r: Rec) => r.inventory as Inv;
+  const item = (token: string, p: Rec, opening?: Rec) =>
+    call({ action: 'admin.item', token, item: { id: crypto.randomUUID(), name: 'Bolt', unit: 'pcs', costPaise: 1000, ...p }, ...(opening ? { opening } : {}) });
+  const stock = (p: Rec) =>
+    call({ action: 'admin.stock', token: owner, op: { id: crypto.randomUUID(), date: '2026-12-09', time: '10:00', from: 'Main store', to: 'Main store', ...p } });
+  const qty = (r: Rec, itemId: string, location?: string) =>
+    invOf(r).quants.filter((q) => q.itemId === itemId && (!location || q.location === location)).reduce((s, q) => s + q.qty, 0);
+  const add = (p: Rec = {}) => {
+    const r = item(owner, p);
+    assert.equal(r.ok, true, r.error);
+    return String(invOf(r).items.at(-1)!.id);
+  };
+  const ok = (r: ReturnType<typeof call>) => {
+    assert.equal(r.ok, true, r.error);
+    return r;
+  };
+
+  it('members and viewers receive no inventory and cannot touch it; a Level 1 admin can', async () => {
+    const id = add();
+    const rahul = await joinAs('rahul@sparc.test', 'Rahul', 2);
+    const vik = await joinAs('vik@sparc.test', 'Vik', 3);
+    for (const p of [rahul, vik]) {
+      assert.equal(sync(p.token).inventory, null);
+      assert.equal(item(p.token, { name: 'Nut' }).code, 'FORBIDDEN');
+      for (const action of ['admin.stock', 'admin.stockUndo', 'admin.location']) {
+        assert.equal(call({ action, token: p.token, op: {}, opId: 'x', name: 'x' }).code, 'FORBIDDEN');
+      }
+    }
+    call({ action: 'admin.member', token: owner, memberId: rahul.id, patch: { level: 1 } });
+    assert.equal(invOf(sync(rahul.token)).items[0].id, id);
+    ok(item(rahul.token, { name: 'Nut' }));
+  });
+
+  it('an item gets a code, its opening stock, and a unique name and code', () => {
+    const r = ok(item(owner, {}, { id: crypto.randomUUID(), qty: 25, location: 'Main store', date: '2026-12-09', time: '10:00' }));
+    const it0 = invOf(r).items[0];
+    assert.equal(it0.sku, 'ITM-0001');
+    assert.equal(qty(r, String(it0.id)), 25);
+    assert.match(String(item(owner, { name: 'bolt' }).error), /already have/);
+    assert.match(String(item(owner, { name: 'Nut', sku: 'itm-0001' }).error), /already used/);
+    assert.equal(invOf(ok(item(owner, { name: 'Nut' }))).items[1].sku, 'ITM-0002');
+  });
+
+  it('receive, issue, transfer, count and scrap add up', () => {
+    const id = add();
+    ok(call({ action: 'admin.location', token: owner, name: 'Lab' }));
+    ok(stock({ kind: 'RECEIPT', lines: [{ itemId: id, qty: 10 }] }));
+    ok(stock({ kind: 'ISSUE', lines: [{ itemId: id, qty: 2.5 }] }));
+    let r = ok(stock({ kind: 'TRANSFER', to: 'Lab', lines: [{ itemId: id, qty: 3 }] }));
+    assert.equal(qty(r, id, 'Main store'), 4.5);
+    assert.equal(qty(r, id, 'Lab'), 3);
+    r = ok(stock({ kind: 'ADJUST', to: 'Lab', lines: [{ itemId: id, qty: 2 }] }));
+    assert.equal(qty(r, id, 'Lab'), 2);
+    assert.equal(invOf(r).moves[0].ref, 'ADJ/00001');
+    assert.equal(invOf(r).moves[0].before, 3);
+    ok(stock({ kind: 'SCRAP', from: 'Lab', lines: [{ itemId: id, qty: 1 }] }));
+    r = ok(stock({ kind: 'RETURN', lines: [{ itemId: id, qty: 0.5 }] }));
+    assert.equal(qty(r, id), 6);
+  });
+
+  it('never takes out more than there is, even split over two lines', () => {
+    const id = add();
+    ok(stock({ kind: 'RECEIPT', lines: [{ itemId: id, qty: 5 }] }));
+    assert.match(String(stock({ kind: 'ISSUE', lines: [{ itemId: id, qty: 6 }] }).error), /Only 5 pcs of Bolt/);
+    assert.equal(stock({ kind: 'ISSUE', lines: [{ itemId: id, qty: 3 }, { itemId: id, qty: 3 }] }).ok, false);
+    assert.equal(stock({ kind: 'ISSUE', lines: [{ itemId: id, qty: -1 }] }).ok, false);
+    assert.equal(stock({ kind: 'ISSUE', from: 'Moon', lines: [{ itemId: id, qty: 1 }] }).ok, false);
+    assert.equal(qty(sync(owner), id), 5);
+  });
+
+  it('the same operation sent twice is recorded once', () => {
+    const id = add();
+    const op = { id: crypto.randomUUID(), kind: 'RECEIPT', lines: [{ itemId: id, qty: 5 }] };
+    ok(stock(op));
+    const r = ok(stock(op));
+    assert.equal(qty(r, id), 5);
+    assert.equal(invOf(r).moves.length, 1);
+  });
+
+  it('receiving updates the average cost; cancelling it puts the cost back', () => {
+    const id = add({ costPaise: 1000 });
+    ok(stock({ kind: 'RECEIPT', lines: [{ itemId: id, qty: 10 }] }));
+    const opId = crypto.randomUUID();
+    let r = ok(stock({ id: opId, kind: 'RECEIPT', lines: [{ itemId: id, qty: 10, unitCostPaise: 2000 }] }));
+    assert.equal(invOf(r).items[0].costPaise, 1500);
+    r = ok(call({ action: 'admin.stockUndo', token: owner, opId }));
+    assert.equal(invOf(r).items[0].costPaise, 1000);
+    assert.equal(qty(r, id), 10);
+    assert.equal(invOf(r).moves[0].status, 'VOID');
+  });
+
+  it('a receipt whose stock was already used cannot be cancelled', () => {
+    const id = add();
+    const opId = crypto.randomUUID();
+    ok(stock({ id: opId, kind: 'RECEIPT', lines: [{ itemId: id, qty: 5 }] }));
+    ok(stock({ kind: 'ISSUE', lines: [{ itemId: id, qty: 4 }] }));
+    assert.match(String(call({ action: 'admin.stockUndo', token: owner, opId }).error), /already been used/);
+    assert.equal(qty(sync(owner), id), 1);
+  });
+
+  it('serial numbers: one piece each, never twice in stock', () => {
+    const id = add({ name: 'Load cell', tracking: 'SERIAL' });
+    assert.equal(stock({ kind: 'RECEIPT', lines: [{ itemId: id, qty: 1 }] }).ok, false); // no number
+    assert.equal(stock({ kind: 'RECEIPT', lines: [{ itemId: id, qty: 2, lot: 'A1' }] }).ok, false);
+    ok(stock({ kind: 'RECEIPT', lines: [{ itemId: id, qty: 1, lot: 'A1' }, { itemId: id, qty: 1, lot: 'A2' }] }));
+    assert.match(String(stock({ kind: 'RETURN', lines: [{ itemId: id, qty: 1, lot: 'A1' }] }).error), /already in stock/);
+    const out = crypto.randomUUID();
+    ok(stock({ id: out, kind: 'ISSUE', lines: [{ itemId: id, qty: 1, lot: 'A1' }] }));
+    ok(stock({ kind: 'RETURN', lines: [{ itemId: id, qty: 1, lot: 'A1' }] }));
+    assert.match(String(call({ action: 'admin.stockUndo', token: owner, opId: out }).error), /in stock again/);
+    const r = ok(stock({ kind: 'ADJUST', lines: [{ itemId: id, qty: 1, lot: 'A1' }, { itemId: id, qty: 0, lot: 'A2' }] }));
+    assert.deepEqual(invOf(r).quants.map((q) => q.lot), ['A1']);
+    assert.match(String(item(owner, { id, name: 'Load cell', tracking: 'NONE' }).error), /nothing is in stock/);
+  });
+
+  it('an item or place that still holds stock cannot be removed', () => {
+    const id = add();
+    ok(call({ action: 'admin.location', token: owner, name: 'Lab' }));
+    ok(stock({ kind: 'RECEIPT', to: 'Lab', lines: [{ itemId: id, qty: 1 }] }));
+    assert.equal(item(owner, { id, active: false }).ok, false);
+    assert.equal(call({ action: 'admin.location', token: owner, name: 'Lab', remove: true }).ok, false);
+    ok(stock({ kind: 'SCRAP', from: 'Lab', lines: [{ itemId: id, qty: 1 }] }));
+    assert.equal(invOf(ok(item(owner, { id, active: false }))).items[0].active, false);
+    assert.deepEqual(invOf(ok(call({ action: 'admin.location', token: owner, name: 'Lab', remove: true }))).locations, ['Main store']);
+    assert.equal(stock({ kind: 'RECEIPT', lines: [{ itemId: id, qty: 1 }] }).ok, false);
+  });
+
+  it('locations survive a change of the company accounts', () => {
+    ok(call({ action: 'admin.location', token: owner, name: 'Lab' }));
+    ok(call({ action: 'admin.org', token: owner, companyAccounts: ['ICICI'] }));
+    assert.deepEqual(invOf(sync(owner)).locations, ['Main store', 'Lab']);
+  });
+
+  it('every change is in the activity log', () => {
+    logs = [];
+    const id = add();
+    const opId = crypto.randomUUID();
+    ok(stock({ id: opId, kind: 'RECEIPT', partner: 'Acme', lines: [{ itemId: id, qty: 5 }] }));
+    ok(call({ action: 'admin.stockUndo', token: owner, opId }));
+    assert.deepEqual(logs.map((l) => l[4]), ['Stock operation cancelled', 'Stock received', 'Item added']);
+    assert.match(logs[1][6], /Bolt 5 pcs; To: Main store; With: Acme/);
+  });
+});
+
+describe('server: the Google Sheet template', () => {
+  it('company overview is the first sheet and the activity log the last', () => {
+    const names = [...gs.templateTabs_()].map((t) => t.name);
+    assert.equal(names[0], 'Company_Overview');
+    assert.equal(names.at(-1), 'Activity_Log');
+    assert.equal(new Set(names).size, names.length);
+    assert.deepEqual(Object.values(gs.TAB).sort(), names.sort());
+  });
+
+  it('every overview formula has balanced brackets and quotes', () => {
+    for (const row of gs.overviewSheet_('').rows) {
+      for (const cell of row) {
+        if (typeof cell !== 'string' || !cell.startsWith('=')) continue;
+        assert.equal(cell.split('(').length, cell.split(')').length, cell);
+        assert.equal((cell.split('"').length - 1) % 2, 0, cell);
+      }
+    }
+  });
+
+  it('logs sign-ins, and expenses added, changed and deleted', async () => {
+    const rahul = await joinAs('rahul@sparc.test', 'Rahul', 2);
+    assert.deepEqual(logs.map((l) => l[4]), ['Member approved', 'Access requested', 'Signed in', 'Organisation created', 'Signed in']);
+    logs = [];
+    const e = expense({ paidById: rahul.id, shares: [{ memberId: rahul.id, amountPaise: 60000 }] });
+    sync(rahul.token, [e]);
+    sync(rahul.token, [e]); // sent twice: nothing changed, nothing logged
+    sync(rahul.token, [{ ...e, totalPaise: 70000, shares: [{ memberId: rahul.id, amountPaise: 70000 }], updatedAt: '2026-12-09T08:00:00.000Z' }]);
+    sync(rahul.token, [{ ...e, totalPaise: 70000, shares: [{ memberId: rahul.id, amountPaise: 70000 }], status: 'VOID', updatedAt: '2026-12-09T09:00:00.000Z' }]);
+    assert.deepEqual(logs.map((l) => l[4]), ['Expense deleted', 'Expense changed', 'Expense added']);
+    assert.equal(logs[1][1], 'Rahul');
+    assert.equal(logs[1][3], 'Member');
+    assert.match(logs[1][6], /Total: ₹600\.00 → ₹700\.00/);
+    assert.doesNotMatch(logs[1][6], /Category/);
+    assert.equal(logs[1][7], e.id);
+  });
+
+  it('logs access and budget changes', async () => {
+    const rahul = await joinAs('rahul@sparc.test', 'Rahul', 2);
+    logs = [];
+    call({ action: 'admin.member', token: owner, memberId: rahul.id, patch: { level: 1, adminUntil: '2026-12-20' } });
+    const b = { id: 'budget-1', name: 'Food', category: 'Food', funding: 'COMPANY', period: 'MONTHLY', amountPaise: 20000 };
+    call({ action: 'admin.budget', token: owner, budget: b });
+    call({ action: 'admin.budget', token: owner, budget: { ...b, amountPaise: 30000 } });
+    assert.deepEqual(logs.map((l) => l[4]), ['Budget changed', 'Budget added', 'Access changed']);
+    assert.equal(logs[0][3], 'Owner');
+    assert.equal(logs[0][6], 'Limit: ₹200.00 → ₹300.00');
+    assert.equal(logs[2][6], 'Access: Member → Admin until 2026-12-20');
+  });
+
+  it('a refused request is not logged', async () => {
+    const rahul = await joinAs('rahul@sparc.test', 'Rahul', 2);
+    logs = [];
+    call({ action: 'admin.budget', token: rahul.token, budget: { name: 'X', amountPaise: 100 } });
+    sync(rahul.token, [expense({ paidById: ownerId, shares: [{ memberId: ownerId, amountPaise: 60000 }] })]);
+    assert.deepEqual(logs, []);
+  });
+
+  it("each person's sheet figures match the app's balances", () => {
+    const t = (p: Rec) => expense({ shares: [], ...p }) as unknown as Transaction;
+    const txns = [
+      t({ paidById: 'a', totalPaise: 200000, sponsoredPaise: 80000, shares: [{ memberId: 'a', amountPaise: 40000 }, { memberId: 'b', amountPaise: 40000 }, { memberId: 'c', amountPaise: 40000 }] }),
+      t({ paidById: 'a', accountType: 'COMPANY', totalPaise: 60000, sponsoredPaise: 20000, shares: [{ memberId: 'b', amountPaise: 20000 }, { memberId: 'c', amountPaise: 20000 }] }),
+      t({ paidById: 'b', entryType: 'SETTLEMENT', totalPaise: 10000, shares: [{ memberId: 'a', amountPaise: 10000 }] }),
+      t({ paidById: 'COMPANY', entryType: 'SETTLEMENT', totalPaise: 30000, shares: [{ memberId: 'a', amountPaise: 30000 }] }),
+      t({ paidById: 'c', entryType: 'SETTLEMENT', totalPaise: 5000, shares: [{ memberId: 'COMPANY', amountPaise: 5000 }] }),
+      t({ paidById: 'b', status: 'VOID', totalPaise: 99900, shares: [{ memberId: 'a', amountPaise: 99900 }] }),
+    ];
+    const bal = computeBalances(txns, ['a', 'b', 'c'].map((id) => ({ id }) as Member));
+    const rows = gs.memberExpenseRows_(txns, (id) => id.toUpperCase());
+    for (const id of ['a', 'b', 'c']) {
+      const add = (col: number) => Math.round([...rows].filter((r) => r[17] === id).reduce((s, r) => s + Number(r[col]), 0) * 100);
+      assert.equal(add(14), bal.memberNet[id], id + ' with the team');
+      assert.equal(add(15), bal.company.positions.find((p) => p.memberId === id)?.amountPaise ?? 0, id + ' with the company');
+    }
   });
 });

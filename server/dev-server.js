@@ -84,6 +84,7 @@ const env = {
     budgets: records(sandbox.TAB.budgets),
     categories: records(sandbox.TAB.categories),
   }),
+  loadInventory: () => ({ items: records(sandbox.TAB.inventory), moves: records(sandbox.TAB.moves) }),
   writeTable: (name, headers, rows) => {
     db.tables[name] = { headers: [...headers], rows: rows.map((r) => [...r]) };
     persist();
@@ -96,9 +97,13 @@ const env = {
     persist();
     writeCsv(sandbox.TAB.summary, rows);
   },
+  appendLog: (rows) => {
+    const old = db.tables[sandbox.TAB.log]?.rows ?? [];
+    env.writeTable(sandbox.TAB.log, sandbox.LOG_HEADERS, [...rows, ...old]);
+  },
   loadProps: () => JSON.parse(JSON.stringify(db.props)),
   saveProps: (p) => {
-    db.props = { orgCode: p.orgCode || '', companyAccounts: [...(p.companyAccounts || [])] };
+    db.props = { orgCode: p.orgCode || '', companyAccounts: [...(p.companyAccounts || [])], locations: [...(p.locations || [])] };
     persist();
   },
   saveFile: (name, mime, base64) => {
@@ -181,7 +186,9 @@ const cors = {
 };
 
 function sheetPage() {
-  const tabs = Object.entries(db.tables).map(([name, t]) => {
+  const order = sandbox.templateTabs_().map((t) => t.name);
+  const sorted = Object.entries(db.tables).sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
+  const tabs = sorted.map(([name, t]) => {
     const json = t.headers.indexOf('Record_JSON');
     const keep = (r) => (json >= 0 ? r.filter((_, i) => i !== json) : r);
     const esc = (v) => String(v ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);

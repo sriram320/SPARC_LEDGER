@@ -124,6 +124,79 @@ export interface Budget {
   updatedAt: string;
 }
 
+/** How an item is told apart: not at all, by lot / batch, or every piece by its serial number. */
+export type Tracking = 'NONE' | 'LOT' | 'SERIAL';
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  /** Item code, unique. The server makes one (ITM-0001) when left empty. */
+  sku: string;
+  category: string;
+  unit: string;
+  /** Average cost of one unit: receiving stock updates it. */
+  costPaise: number;
+  /** Reorder when the stock is at or below this; 0 = no alert. */
+  minQty: number;
+  /** When reordering, fill up to this; 0 = just back to minQty. */
+  maxQty: number;
+  vendor: string;
+  notes: string;
+  tracking: Tracking;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StockKind = 'RECEIPT' | 'ISSUE' | 'RETURN' | 'TRANSFER' | 'ADJUST' | 'SCRAP';
+
+/** One item going from one place to another; '' = outside the company. */
+export interface StockMove {
+  id: string;
+  /** Moves recorded together share this. */
+  opId: string;
+  /** IN/00001, OUT/00001… */
+  ref: string;
+  kind: StockKind;
+  itemId: string;
+  /** Lot or serial number; '' when the item is not tracked. */
+  lot: string;
+  qty: number;
+  from: string;
+  to: string;
+  unitCostPaise: number;
+  date: string;
+  time: string;
+  /** Vendor, person or project. */
+  partner: string;
+  note: string;
+  byName: string;
+  createdAt: string;
+  status: RecordStatus;
+  /** Counts only: what the books said, and what was really there. */
+  before?: number;
+  counted?: number;
+}
+
+/** What is on hand of one item (and lot) in one place. */
+export interface Quant {
+  itemId: string;
+  location: string;
+  lot: string;
+  qty: number;
+}
+
+/** The company's stock. The server works out what is on hand; the app shows it. */
+export interface Inventory {
+  /** Server time of this copy (ISO). */
+  asOf: string;
+  items: InventoryItem[];
+  quants: Quant[];
+  /** Newest first (the sheet keeps the full history). */
+  moves: StockMove[];
+  locations: string[];
+}
+
 /** Organisation settings as the server shares them with this user. */
 export interface OrgInfo {
   name: string;
@@ -143,6 +216,8 @@ export interface LedgerData {
   categories: CustomCategory[];
   /** Admins only — members never receive company budgets. */
   budgets: Budget[];
+  /** Admins only; null = not received. */
+  inventory: Inventory | null;
   org: OrgInfo;
 }
 

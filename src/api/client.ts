@@ -4,7 +4,7 @@
  * without a CORS pre-flight, which Apps Script cannot answer.
  */
 import { SPARC_API_URL } from '../config';
-import type { Budget, CustomCategory, Member, OrgInfo, Transaction } from '../types';
+import type { Budget, CustomCategory, Inventory, Member, OrgInfo, Transaction } from '../types';
 
 export type ApiCode =
   | 'OFFLINE'
@@ -89,6 +89,8 @@ export interface SyncResponse {
   transactions?: Transaction[];
   categories?: CustomCategory[];
   budgets?: Budget[];
+  /** Admins only. */
+  inventory?: Inventory | null;
   org: Partial<OrgInfo>;
   accepted?: string[];
   rejected?: { id: string; reason: string }[];
