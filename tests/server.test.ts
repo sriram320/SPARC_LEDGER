@@ -21,6 +21,7 @@ type Gs = {
   memberExpenseRows_: (txns: unknown[], nameOf: (id: string) => string) => (string | number)[][];
   templateTabs_: () => { name: string }[];
   overviewSheet_: (end: string) => { rows: (string | number)[][] };
+  billPhotoFormula_: (id: string) => string;
 };
 
 const gs = {} as Gs;
@@ -29,6 +30,7 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.
 gs.OWNER_EMAILS = ['uday@sparc.test', 'uday.second@gmail.test'];
 
 let tables: Record<string, Rec[]> = {};
+let sheets: Record<string, { headers: string[]; rows: unknown[][] }> = {};
 let props = { orgCode: '', companyAccounts: [] as string[] };
 let logs: string[][] = []; // Activity_Log, newest first
 let today = '2026-12-09';
@@ -46,6 +48,7 @@ const env = {
     ),
   loadInventory: () => JSON.parse(JSON.stringify({ items: tables.items ?? [], moves: tables.moves ?? [] })),
   writeTable: (name: string, headers: string[], rows: unknown[][]) => {
+    sheets[name] = { headers, rows };
     const json = headers.indexOf('Record_JSON');
     const key = {
       Master_Ledger: 'txns',
@@ -126,6 +129,7 @@ const sync = (token: string, transactions: Rec[] = []) => call({ action: 'sync',
 
 beforeEach(async () => {
   tables = {};
+  sheets = {};
   logs = [];
   props = { orgCode: '', companyAccounts: [] };
   today = '2026-12-09';
@@ -535,5 +539,32 @@ describe('server: the Google Sheet template', () => {
       assert.equal(add(14), bal.memberNet[id], id + ' with the team');
       assert.equal(add(15), bal.company.positions.find((p) => p.memberId === id)?.amountPaise ?? 0, id + ' with the company');
     }
+  });
+});
+
+describe('server: bill photos in the sheet', () => {
+  it('the Bills tab carries the photo of each uploaded bill, next to its link', () => {
+    const up = call({ action: 'uploadBill', token: owner, name: 'bill.jpg', mime: 'image/jpeg', base64: 'AAAA' });
+    assert.equal(up.ok, true, up.error);
+    const fileId = 'AbC123_-xyz789';
+    const withPhoto = expense({
+      paidById: ownerId,
+      shares: [{ memberId: ownerId, amountPaise: 60000 }],
+      receipt: { localRef: '', driveFileId: fileId, driveUrl: `https://drive.google.com/file/d/${fileId}/view`, ocrText: 'TOTAL 600' },
+    });
+    const noPhoto = expense({ paidById: ownerId, shares: [{ memberId: ownerId, amountPaise: 60000 }] });
+    assert.equal(sync(owner, [withPhoto, noPhoto]).ok, true);
+    const bills = sheets.Bills;
+    assert.equal(bills.rows.length, 1); // bills are optional: entries without a photo are not listed
+    const col = (h: string) => bills.headers.indexOf(h);
+    assert.equal(bills.rows[0][col('Bill_Photo')], fileId);
+    assert.equal(bills.rows[0][col('Bill_Photo_Link')], `https://drive.google.com/file/d/${fileId}/view`);
+    assert.equal(bills.rows[0][col('Extracted_Text')], 'TOTAL 600');
+  });
+
+  it('the photo formula is built only from a plain Drive file id', () => {
+    assert.equal(gs.billPhotoFormula_('AbC123_-xyz789'), '=IMAGE("https://drive.google.com/thumbnail?id=AbC123_-xyz789&sz=w600", 1)');
+    assert.equal(gs.billPhotoFormula_(''), '');
+    assert.equal(gs.billPhotoFormula_('x") & HYPERLINK("evil'), '');
   });
 });

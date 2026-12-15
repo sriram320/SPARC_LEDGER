@@ -56,7 +56,7 @@ export function BalancesScreen() {
                 </View>
               </Row>
               {canSettle(t.fromId, t.toId) ? (
-                <Button title="Mark as Settled" small variant="dark" onPress={() => setReq(t)} />
+                <Button title="Settle…" small variant="dark" onPress={() => setReq(t)} />
               ) : null}
             </View>
           ))
@@ -135,7 +135,7 @@ export function BalancesScreen() {
               <Button
                 small
                 variant="outline"
-                title={companyOwes ? 'Mark reimbursed' : 'Mark recovered'}
+                title={companyOwes ? 'Reimburse…' : 'Recover…'}
                 onPress={() =>
                   setReq(
                     companyOwes

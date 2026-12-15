@@ -41,3 +41,31 @@ export function simplifyDebts(net: Record<string, number>): Transfer[] {
   }
   return transfers;
 }
+
+/** Settle what is owed in one go, or pay only part of it now. */
+export type SettleMode = 'FULL' | 'CUSTOM';
+
+export interface SettlePlan {
+  /** What this settlement records. */
+  amountPaise: number;
+  /** What is still owed after it (0 for a full settlement). */
+  remainingPaise: number;
+  /** Why the amount can't be recorded; null when it can. */
+  error: string | null;
+}
+
+/**
+ * Works out a settlement of a debt of `owedPaise`: the whole debt, or a part
+ * payment of `customPaise` that leaves the rest owed. A part payment can't be
+ * more than what is owed, because that would turn the debt the other way.
+ */
+export function planSettlement(owedPaise: number, mode: SettleMode, customPaise: number | null): SettlePlan {
+  const owed = Math.max(0, Math.round(owedPaise));
+  if (mode === 'FULL') return { amountPaise: owed, remainingPaise: 0, error: owed > 0 ? null : 'Nothing is owed' };
+  if (customPaise === null || !Number.isFinite(customPaise) || customPaise <= 0) {
+    return { amountPaise: 0, remainingPaise: owed, error: 'Enter an amount' };
+  }
+  const amount = Math.round(customPaise);
+  if (amount > owed) return { amountPaise: amount, remainingPaise: 0, error: 'More than what is owed' };
+  return { amountPaise: amount, remainingPaise: owed - amount, error: null };
+}

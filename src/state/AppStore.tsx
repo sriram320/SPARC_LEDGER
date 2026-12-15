@@ -24,6 +24,7 @@ import { computeBalances, type Balances } from '../domain/ledger';
 import { googleAuth } from '../google/auth';
 import { localStamp, toDateStr, toTimeStr } from '../lib/dates';
 import { newId } from '../lib/id';
+import { formatINR } from '../lib/money';
 import { isOnline, watchNetwork } from '../lib/network';
 import { deleteReceipt } from '../receipts/receiptStore';
 import {
@@ -101,7 +102,8 @@ interface Store {
 
   saveExpense: (draft: ExpenseDraft, existingId?: string) => Transaction;
   voidTransaction: (id: string) => void;
-  recordSettlement: (fromId: string, toId: string, amountPaise: number, note?: string) => void;
+  /** remainingPaise > 0 marks a part payment that leaves that much still owed. */
+  recordSettlement: (fromId: string, toId: string, amountPaise: number, note?: string, remainingPaise?: number) => void;
   addCategory: (name: string) => string;
   removeCategory: (name: string) => void;
   updateSettings: (patch: Partial<Settings>) => void;
@@ -385,17 +387,18 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const recordSettlement = useCallback(
-    (fromId: string, toId: string, amountPaise: number, note?: string) => {
+    (fromId: string, toId: string, amountPaise: number, note?: string, remainingPaise = 0) => {
       const now = new Date();
       const iso = now.toISOString();
       const n = nameResolver(dataRef.current.members);
-      const description =
+      const base =
         note?.trim() ||
         (fromId === COMPANY_ID
           ? `Company reimbursed ${n(toId)}`
           : toId === COMPANY_ID
             ? `${n(fromId)} repaid the Company`
             : `${n(fromId)} paid ${n(toId)} (settle up)`);
+      const description = remainingPaise > 0 ? `${base} · part payment, ${formatINR(remainingPaise)} still owed` : base;
       const txn: Transaction = {
         id: newId(),
         entryType: 'SETTLEMENT',

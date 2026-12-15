@@ -109,7 +109,7 @@ export function MemberDetailScreen({ memberId }: { memberId: string }) {
                 </View>
                 {canSettle(theyOwe ? r.otherId : memberId, theyOwe ? memberId : r.otherId) ? (
                   <Button
-                    title="Settle"
+                    title="Settle…"
                     small
                     variant="outline"
                     onPress={() =>
@@ -143,7 +143,7 @@ export function MemberDetailScreen({ memberId }: { memberId: string }) {
               </View>
               {perms.isAdmin ? (
                 <Button
-                  title={company.amountPaise > 0 ? 'Reimbursed' : 'Recovered'}
+                  title={company.amountPaise > 0 ? 'Reimburse…' : 'Recover…'}
                   small
                   variant="outline"
                   onPress={() =>

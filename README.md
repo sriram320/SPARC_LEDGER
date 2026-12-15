@@ -101,7 +101,7 @@ Example: the company's food budget has ₹200 left. Uday pays a ₹600 lunch fro
 
 Members log only their own spending from their personal accounts, without company cover; an admin can add the company part to the entry afterwards.
 
-**Settle Up** shows the fewest transfers that clear all debts (a debt-simplification graph). **Mark as Settled** records a settlement entry. Members can only settle debts they are part of; company reimbursements and recoveries are settled by admins. All amounts are stored as whole paise, so there are no rounding drifts.
+**Settle Up** shows the fewest transfers that clear all debts (a debt-simplification graph). **Settle…** opens the settle dialog: choose **Full settlement** to clear the whole amount, or **Custom amount** to pay only part of it now. The dialog shows what is still owed after the payment, and the balances keep that rest (for example, Rahul owes ₹150 and pays ₹100: ₹50 stays owed). The same works for the company: if the company owes Uday ₹5,000 and he is reimbursed ₹2,000, **Reimburse… → Custom amount** records the ₹2,000 and the company still owes him ₹3,000. A part payment is saved as a settlement entry whose description says how much was still owed. Members can only settle debts they are part of; company reimbursements and recoveries are settled by admins. All amounts are stored as whole paise, so there are no rounding drifts.
 
 ---
 
@@ -132,13 +132,13 @@ Members log only their own spending from their personal accounts, without compan
 | `Member_Summary` | One line per person: paid, own share, settlements, balance with the team and with the company |
 | `Member_Expenses` | Each person's own expenses and settlements, entry by entry |
 | `Settlement_Summary` | Who pays whom. Updated when an admin's app uploads. |
-| `Bills` | Every entry with a bill photo: a Drive link to the photo, plus the text extracted from it |
+| `Bills` | Every entry with a bill photo: the photo itself (shown in the cell), a Drive link to it, plus the text extracted from it. Bill photos are optional. |
 | `Inventory` | Every item: code, category, how many, where, reorder level, cost and stock value |
 | `Stock_Moves` | Every time stock came in, went out, moved, was counted or scrapped |
 | `Members`, `Categories` | People and their access levels, custom categories |
 | `Activity_Log` | Every sign-in and every change (entries, members, budgets, accounts, stock) with date, time, who, and old → new values. Newest first. |
 
-Bill photos go to the **SPARC Ledger Bills** folder in Uday's Drive. Don't edit the data tabs by hand: the hidden last column is what the app reads, and the visible columns are rewritten from it. Correct entries in the app.
+Bill photos go to the **SPARC Ledger Bills** folder in Uday's Drive. The `Bills` tab shows each one with `=IMAGE()` from Drive, which needs the photo to be shared as "anyone with the link can view" (the server does this). If a Workspace domain forbids link sharing, the picture cell stays empty but the link still opens the photo for Uday. Don't edit the data tabs by hand: the hidden last column is what the app reads, and the visible columns are rewritten from it. Correct entries in the app.
 
 ---
 

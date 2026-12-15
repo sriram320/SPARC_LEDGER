@@ -192,8 +192,16 @@ function sheetPage() {
     const json = t.headers.indexOf('Record_JSON');
     const keep = (r) => (json >= 0 ? r.filter((_, i) => i !== json) : r);
     const esc = (v) => String(v ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+    // Bills: show the photo itself, like the IMAGE() cell in the real sheet.
+    const photo = t.headers.indexOf('Bill_Photo');
+    const link = t.headers.indexOf('Bill_Photo_Link');
+    const local = `http://localhost:${PORT}/files/`;
+    const cell = (r, c, i) =>
+      i === photo && link >= 0 && String(r[link] ?? '').startsWith(local)
+        ? `<td><img src="${esc(r[link]).replace(/"/g, '&quot;')}" style="max-height:140px;max-width:160px"></td>`
+        : `<td>${esc(c)}</td>`;
     return `<h2>${esc(name)}</h2><table><tr>${keep(t.headers).map((h) => `<th>${esc(h)}</th>`).join('')}</tr>${t.rows
-      .map((r) => `<tr>${keep(r).map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`)
+      .map((r) => `<tr>${keep(r).map((c, i) => cell(r, c, i)).join('')}</tr>`)
       .join('')}</table>`;
   });
   const summary = (db.summary || []).map((r) => `<tr>${r.map((c) => `<td>${String(c ?? '')}</td>`).join('')}</tr>`).join('');

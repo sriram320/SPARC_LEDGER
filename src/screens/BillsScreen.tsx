@@ -25,7 +25,7 @@ export function BillsScreen() {
   return (
     <Page onRefresh={refresh}>
       <Title>Bills</Title>
-      <Muted>Photos of bills with the text read from them. They upload to Google Drive automatically and appear in the sheet’s “Bills” tab.</Muted>
+      <Muted>Optional: add a bill photo to any entry if you want to keep it. Photos upload to Google Drive by themselves and show up, picture and all, in the sheet’s “Bills” tab with the text read from them.</Muted>
 
       <Card>
         <Row style={{ gap: 10 }}>
@@ -106,7 +106,7 @@ export function BillDetailScreen({ txnId }: { txnId: string }) {
           {t.receipt.driveUrl ? (
             <Button title={/drive\.google\.com/.test(t.receipt.driveUrl) ? 'Open in Google Drive' : 'Open photo'} icon="open-outline" variant="outline" small onPress={() => openUrl(t.receipt!.driveUrl)} style={{ marginTop: S.sm }} />
           ) : (
-            <Muted style={{ textAlign: 'center', marginTop: S.sm }}>Uploads to Google Drive automatically when online.</Muted>
+            <Muted style={{ textAlign: 'center', marginTop: S.sm }}>Uploads to Google Drive and the sheet’s Bills tab automatically when online.</Muted>
           )}
         </Card>
 

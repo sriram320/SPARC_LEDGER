@@ -8,7 +8,7 @@ import { budgetUsage, companyCover, primaryBudget } from '../src/domain/budget';
 import { firstOf, txnHistory } from '../src/domain/history';
 import { computeBalances } from '../src/domain/ledger';
 import { parseBillText } from '../src/domain/receiptParse';
-import { simplifyDebts } from '../src/domain/settle';
+import { planSettlement, simplifyDebts } from '../src/domain/settle';
 import { computeShares, equalShares, netSplittable } from '../src/domain/split';
 import { pairwiseNet, relationsOf, spendStats } from '../src/domain/stats';
 import { canEditTxn, canRecordSettlement, effectiveLevel, permsFor } from '../src/domain/access';
@@ -174,6 +174,35 @@ describe('debt simplification', () => {
     const t = simplifyDebts({ a: -5000, b: -3000, c: 6000, d: 2000 });
     assert.ok(t.length <= 3);
     assert.equal(t.reduce((s, x) => s + x.amountPaise, 0), 8000);
+  });
+});
+
+describe('custom (part) settlements', () => {
+  it('a full settlement clears the whole debt', () => {
+    assert.deepEqual(planSettlement(15000, 'FULL', null), { amountPaise: 15000, remainingPaise: 0, error: null });
+  });
+  it('paying ₹100 of ₹150 leaves ₹50 owed', () => {
+    assert.deepEqual(planSettlement(15000, 'CUSTOM', 10000), { amountPaise: 10000, remainingPaise: 5000, error: null });
+  });
+  it('a custom amount equal to the debt settles it fully', () => {
+    assert.equal(planSettlement(9733, 'CUSTOM', 9733).remainingPaise, 0);
+  });
+  it('refuses nothing, zero, or more than is owed', () => {
+    assert.equal(planSettlement(15000, 'CUSTOM', null).error, 'Enter an amount');
+    assert.equal(planSettlement(15000, 'CUSTOM', 0).error, 'Enter an amount');
+    assert.equal(planSettlement(15000, 'CUSTOM', 15001).error, 'More than what is owed');
+  });
+  it('a part payment between members leaves the rest in the balances', () => {
+    const lunch = txn({ totalPaise: 30000, shares: equalShares(30000, ['uday', 'rahul']) }); // Rahul owes Uday ₹150
+    const b = computeBalances([lunch, settle('rahul', 'uday', 10000)], MEMBERS);
+    assert.deepEqual(b.transfers, [{ fromId: 'rahul', toId: 'uday', amountPaise: 5000 }]);
+  });
+  it('a part reimbursement leaves the rest owed by the Company', () => {
+    // Uday paid ₹5000 the company sponsors in full; the company pays back ₹2000 now.
+    const bill = txn({ totalPaise: 500000, sponsoredPaise: 500000, shares: [] });
+    const b = computeBalances([bill, settle(COMPANY_ID, 'uday', 200000)], MEMBERS);
+    assert.equal(b.company.outstandingReimbursementPaise, 300000);
+    assert.equal(b.company.positions.find((p) => p.memberId === 'uday')?.amountPaise, 300000);
   });
 });
 

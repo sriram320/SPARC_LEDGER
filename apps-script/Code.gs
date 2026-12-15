@@ -77,8 +77,12 @@ var LEDGER_HEADERS = [
 var LEDGER_MONEY = [8, 9, 10, 12];
 var BILL_HEADERS = [
   'Transaction_ID', 'Date', 'Time', 'Paid_By', 'Account_Type', 'Category', 'Description', 'Total_Bill',
-  'Bill_Photo_Link', 'Extracted_Text',
+  'Bill_Photo', 'Bill_Photo_Link', 'Extracted_Text',
 ];
+/** Bills tab: the column that shows the photo itself (an IMAGE() of the Drive file). */
+var BILL_PHOTO_COL = BILL_HEADERS.indexOf('Bill_Photo');
+/** Height of a Bills row, in pixels, so the photo is big enough to read. */
+var BILL_ROW_HEIGHT = 160;
 var MEMBER_HEADERS = [
   'Name', 'Email', 'Access_Level', 'Status', 'Admin_Until', 'Accounts', 'Emoji', 'Requested_At', 'Member_ID', 'Record_JSON',
 ];
@@ -133,7 +137,7 @@ function templateTabs_() {
       widths: [150, 95, 65, 110, 110, 230, 150, 110, 110, 130, 160, 110, 130, 150, 150, 160, 120, 120], hide: [17, 18],
     },
     { name: TAB.summary, color: teal, widths: [420, 160, 140, 140, 140, 100] },
-    { name: TAB.bills, color: orange, headers: BILL_HEADERS, widths: [120, 95, 65, 150, 110, 110, 230, 110, 260, 360] },
+    { name: TAB.bills, color: orange, headers: BILL_HEADERS, widths: [120, 95, 65, 150, 110, 110, 230, 110, 170, 260, 360] },
     { name: TAB.inventory, color: green, headers: INVENTORY_HEADERS, widths: [220, 110, 130, 60, 80, 220, 90, 80, 100, 110, 160, 110, 240, 190, 120, 80] },
     { name: TAB.moves, color: green, headers: MOVE_HEADERS, widths: [100, 95, 65, 140, 220, 130, 80, 80, 60, 130, 130, 100, 110, 170, 240, 150, 100, 120, 80] },
     { name: TAB.members, color: slate, headers: MEMBER_HEADERS, widths: [170, 230, 150, 100, 110, 240, 70, 190, 120, 80] },
@@ -1619,6 +1623,8 @@ function saveTxns_(ctx) {
     BILL_HEADERS,
     live.filter(function (t) { return t.entryType === 'EXPENSE' && t.receipt; }).map(function (t) { return billRow_(t, nameOf); }),
     [7],
+    [],
+    { imageCol: BILL_PHOTO_COL, rowHeight: BILL_ROW_HEIGHT },
   );
   ctx.env.writeTable(TAB.memberExpenses, MEMBER_EXPENSE_HEADERS, memberExpenseRows_(live, nameOf), MEMBER_EXPENSE_MONEY);
 }
@@ -1682,9 +1688,22 @@ function billRow_(t, nameOf) {
     t.category,
     t.description,
     rupees_(t.totalPaise),
+    billPhotoId_(t.receipt.driveFileId),
     t.receipt.driveUrl,
     t.receipt.ocrText.slice(0, BILL_TEXT_MAX),
   ];
+}
+
+/** The Drive file id of a bill photo, or '' if it isn't uploaded yet (or isn't a plain id). */
+function billPhotoId_(id) {
+  var s = str_(id);
+  return /^[A-Za-z0-9_-]{10,200}$/.test(s) ? s : '';
+}
+
+/** Sheet formula that shows a bill photo from Drive inside its cell. */
+function billPhotoFormula_(id) {
+  var s = billPhotoId_(id);
+  return s ? '=IMAGE("https://drive.google.com/thumbnail?id=' + s + '&sz=w600", 1)' : '';
 }
 
 function memberRow_(m) {
@@ -1875,7 +1894,12 @@ function sheetEnv_() {
     loadInventory: function () {
       return { items: readJsonColumn(TAB.inventory), moves: readJsonColumn(TAB.moves) };
     },
-    writeTable: function (name, headers, rows, moneyCols, numberCols) {
+    /**
+     * opts.imageCol: a column holding Drive file ids, shown as the pictures themselves
+     * (IMAGE formulas, built here from checked ids, never from typed text).
+     * opts.rowHeight: height of the data rows.
+     */
+    writeTable: function (name, headers, rows, moneyCols, numberCols, opts) {
       var sh = tab(name);
       sh.clearContents();
       var width = headers.length;
@@ -1898,6 +1922,13 @@ function sheetEnv_() {
         });
       }
       sh.getRange(1, 1, data.length, width).setValues(data);
+      if (opts && opts.imageCol >= 0 && rows.length) {
+        var pics = sh.getRange(2, opts.imageCol + 1, rows.length, 1);
+        pics.setNumberFormat('General');
+        pics.setFormulas(rows.map(function (r) { return [billPhotoFormula_(r[opts.imageCol])]; }));
+        if (opts.rowHeight) sh.setRowHeights(2, rows.length, opts.rowHeight);
+        sh.getRange(2, 1, rows.length, width).setVerticalAlignment('top');
+      }
       styleHeader(sh, width);
       var jsonCol = headers.indexOf('Record_JSON');
       if (jsonCol >= 0) sh.hideColumns(jsonCol + 1);
